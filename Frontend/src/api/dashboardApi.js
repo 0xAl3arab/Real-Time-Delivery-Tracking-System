@@ -29,3 +29,13 @@ export function getStatistics({ startDate, endDate } = {}) {
   const query = params.toString();
   return apiRequest(`/dashboard/statistics${query ? `?${query}` : ''}`);
 }
+
+export function getCashSummary({ startDate, endDate, courierId } = {}) {
+  const params = new URLSearchParams();
+  if (startDate) params.set('startDate', startDate);
+  if (endDate) params.set('endDate', endDate);
+  if (courierId) params.set('courierId', String(courierId));
+
+  const query = params.toString();
+  return apiRequest(`/dashboard/cash${query ? `?${query}` : ''}`);
+}

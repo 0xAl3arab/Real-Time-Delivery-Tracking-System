@@ -101,6 +101,7 @@ export async function getStatistics({ startDate, endDate }) {
     failedToday,
     rangeOutcomeGroups,
     courierOutcomeGroups,
+    courierCashGroups,
   ] = await Promise.all([
     prisma.package.groupBy({
       by: ["status"],
@@ -134,6 +135,15 @@ export async function getStatistics({ startDate, endDate }) {
         ...(rangeFilter ? { updatedAt: rangeFilter } : {}),
       },
       _count: { _all: true },
+    }),
+    prisma.package.groupBy({
+      by: ["driverId"],
+      where: {
+        driverId: { not: null },
+        status: "DELIVERED",
+        ...(rangeFilter ? { updatedAt: rangeFilter } : {}),
+      },
+      _sum: { amountToCollect: true },
     }),
   ]);
 
@@ -176,6 +186,17 @@ export async function getStatistics({ startDate, endDate }) {
       : [];
 
   const courierMap = new Map(couriers.map((c) => [c.id, c]));
+  const cashByCourier = new Map(
+    courierCashGroups.map((r) => [
+      r.driverId,
+      Number(r._sum.amountToCollect || 0),
+    ])
+  );
+  let totalCashCollected = 0;
+  for (const amount of cashByCourier.values()) {
+    totalCashCollected += amount;
+  }
+
   const perCourierMap = new Map();
 
   for (const row of courierOutcomeGroups) {
@@ -188,6 +209,7 @@ export async function getStatistics({ startDate, endDate }) {
         deliveredCount: 0,
         failedCount: 0,
         totalCount: 0,
+        cashCollected: cashByCourier.get(row.driverId) ?? 0,
       });
     }
     const entry = perCourierMap.get(row.driverId);
@@ -202,6 +224,7 @@ export async function getStatistics({ startDate, endDate }) {
     totalByStatus,
     deliveredToday,
     failedToday,
+    totalCashCollected: Number(totalCashCollected.toFixed(2)),
     deliverySuccessRate: {
       delivered: rangeDelivered,
       failed: rangeFailed,
@@ -209,5 +232,54 @@ export async function getStatistics({ startDate, endDate }) {
       successRatePercent,
     },
     deliveriesPerCourier: [...perCourierMap.values()],
+  };
+}
+
+export async function getCashSummary({ startDate, endDate, courierId }) {
+  const rangeFilter = buildUpdatedAtRange(startDate, endDate);
+
+  const groups = await prisma.package.groupBy({
+    by: ["driverId"],
+    where: {
+      driverId: courierId ? courierId : { not: null },
+      status: "DELIVERED",
+      ...(rangeFilter ? { updatedAt: rangeFilter } : {}),
+    },
+    _count: { _all: true },
+    _sum: { amountToCollect: true },
+  });
+
+  const driverIds = groups.map((g) => g.driverId);
+  const couriers =
+    driverIds.length > 0
+      ? await prisma.user.findMany({
+          where: { id: { in: driverIds } },
+          select: { id: true, name: true, email: true, phone: true },
+        })
+      : [];
+
+  const courierMap = new Map(couriers.map((c) => [c.id, c]));
+
+  let totalCashCollected = 0;
+  const rows = groups.map((g) => {
+    const info = courierMap.get(g.driverId);
+    const cash = Number(g._sum.amountToCollect || 0);
+    totalCashCollected += cash;
+
+    return {
+      courierId: g.driverId,
+      name: info?.name ?? "Unknown",
+      email: info?.email ?? null,
+      phone: info?.phone ?? null,
+      deliveredCount: g._count._all,
+      cashCollected: Number(cash.toFixed(2)),
+    };
+  });
+
+  rows.sort((a, b) => b.cashCollected - a.cashCollected);
+
+  return {
+    totalCashCollected: Number(totalCashCollected.toFixed(2)),
+    couriers: rows,
   };
 }

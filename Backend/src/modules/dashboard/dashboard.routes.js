@@ -8,5 +8,6 @@ router.use(requireAuth, requireRole("ADMIN"));
 
 router.get("/history", dashboardController.getDeliveryHistory);
 router.get("/statistics", dashboardController.getStatistics);
+router.get("/cash", dashboardController.getCashSummary);
 
 export default router;

@@ -40,6 +40,21 @@ export function validateDateRangeQuery(query) {
   return { startDate, endDate };
 }
 
+export function validateCashQuery(query) {
+  const { startDate, endDate } = validateDateRangeQuery(query);
+  const courierIdRaw = query?.courierId;
+
+  let courierId;
+  if (courierIdRaw !== undefined) {
+    courierId = parsePositiveInt(courierIdRaw);
+    if (!courierId) {
+      throw badRequest("courierId filter must be a positive integer");
+    }
+  }
+
+  return { startDate, endDate, courierId };
+}
+
 export function validateHistoryQuery(query) {
   const { courierId, shopId, status, page, limit } = query || {};
   const { startDate, endDate } = validateDateRangeQuery(query);

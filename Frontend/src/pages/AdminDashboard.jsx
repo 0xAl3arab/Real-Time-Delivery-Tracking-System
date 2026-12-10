@@ -103,6 +103,12 @@ export default function AdminDashboard() {
                 {stats.deliverySuccessRate.successRatePercent}%
               </span>
             </div>
+            <div className="stat-card">
+              <span className="stat-label">COD Cash Collected</span>
+              <span className="stat-value">
+                {Number(stats.totalCashCollected || 0).toFixed(2)}
+              </span>
+            </div>
           </div>
 
           <section className="panel">
@@ -121,7 +127,7 @@ export default function AdminDashboard() {
 
           <section className="panel">
             <div className="panel-header">
-              <h2>Deliveries per Courier</h2>
+              <h2>Deliveries &amp; Cash per Courier</h2>
             </div>
             <div className="table-wrap">
               {stats.deliveriesPerCourier.length === 0 ? (
@@ -137,6 +143,7 @@ export default function AdminDashboard() {
                       <th>Delivered</th>
                       <th>Failed</th>
                       <th>Total</th>
+                      <th>Cash Collected (COD)</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -147,6 +154,9 @@ export default function AdminDashboard() {
                         <td>{row.deliveredCount}</td>
                         <td>{row.failedCount}</td>
                         <td>{row.totalCount}</td>
+                        <td className="mono">
+                          {Number(row.cashCollected || 0).toFixed(2)}
+                        </td>
                       </tr>
                     ))}
                   </tbody>
