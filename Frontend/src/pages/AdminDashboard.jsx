@@ -1,60 +1,161 @@
-import BrandMark from '../components/BrandMark';
+import { useEffect, useState } from 'react';
+import { getStatistics } from '../api/dashboardApi';
+import AdminLayout from '../components/AdminLayout';
 import { useAuth } from '../context/AuthContext';
 
 export default function AdminDashboard() {
-  const { user, logout } = useAuth();
+  const { user } = useAuth();
+
+  const [stats, setStats] = useState(null);
+  const [startDate, setStartDate] = useState('');
+  const [endDate, setEndDate] = useState('');
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  async function loadStats() {
+    try {
+      setLoading(true);
+      setError('');
+      const data = await getStatistics({
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+      });
+      setStats(data);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  useEffect(() => {
+    loadStats();
+  }, []);
+
+  function handleFilter(e) {
+    e.preventDefault();
+    loadStats();
+  }
 
   return (
-    <div className="app-shell">
-      <header className="navbar">
-        <div className="navbar-inner">
-          <div className="navbar-brand">
-            <BrandMark size={28} />
-            <span className="navbar-title">Delivery Ops</span>
-          </div>
+    <AdminLayout
+      title={`Welcome, ${user.name}`}
+      subtitle="Operational overview and delivery statistics."
+    >
+      {error && <div className="alert-error">{error}</div>}
 
-          <div className="navbar-actions">
-            <div className="user-chip">
-              <span className="user-chip-name">{user.name}</span>
-              <span className="role-tag">{user.role}</span>
-            </div>
-            <button type="button" className="btn-outline" onClick={logout}>
-              Sign out
+      <section className="panel">
+        <div className="panel-header">
+          <h2>Date Range Filter</h2>
+          <form onSubmit={handleFilter} className="filter-bar">
+            <input
+              type="date"
+              value={startDate}
+              onChange={(e) => setStartDate(e.target.value)}
+              aria-label="Start date"
+            />
+            <input
+              type="date"
+              value={endDate}
+              onChange={(e) => setEndDate(e.target.value)}
+              aria-label="End date"
+            />
+            <button type="submit" className="btn-sm btn-primary">
+              Apply
             </button>
-          </div>
+            {(startDate || endDate) && (
+              <button
+                type="button"
+                className="btn-sm btn-outline"
+                onClick={() => {
+                  setStartDate('');
+                  setEndDate('');
+                  getStatistics({}).then(setStats).catch((err) => setError(err.message));
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </form>
         </div>
-      </header>
+      </section>
 
-      <main className="main-content">
-        <section className="page-header">
-          <h1>Welcome, {user.name}</h1>
-          <p className="page-subtitle">
-            You are signed in to the administration portal.
-          </p>
-        </section>
-
-        <section className="info-card">
-          <div className="info-card-header">
-            <h2>Account Details</h2>
-            <span className="status-pill">Active</span>
+      {loading ? (
+        <p className="empty-state">Loading statistics...</p>
+      ) : stats ? (
+        <>
+          <div className="stats-grid">
+            <div className="stat-card">
+              <span className="stat-label">Total Packages</span>
+              <span className="stat-value">{stats.totalPackages}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Delivered Today</span>
+              <span className="stat-value">{stats.deliveredToday}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Failed Today</span>
+              <span className="stat-value">{stats.failedToday}</span>
+            </div>
+            <div className="stat-card">
+              <span className="stat-label">Success Rate</span>
+              <span className="stat-value">
+                {stats.deliverySuccessRate.successRatePercent}%
+              </span>
+            </div>
           </div>
 
-          <dl className="details-list">
-            <div className="details-row">
-              <dt>Full name</dt>
-              <dd>{user.name}</dd>
+          <section className="panel">
+            <div className="panel-header">
+              <h2>Packages by Status</h2>
             </div>
-            <div className="details-row">
-              <dt>Email</dt>
-              <dd>{user.email}</dd>
+            <div className="status-grid">
+              {Object.entries(stats.totalByStatus).map(([status, count]) => (
+                <div key={status} className="status-item">
+                  <span className="status-item-label">{status}</span>
+                  <span className="status-item-count">{count}</span>
+                </div>
+              ))}
             </div>
-            <div className="details-row">
-              <dt>Role</dt>
-              <dd>{user.role}</dd>
+          </section>
+
+          <section className="panel">
+            <div className="panel-header">
+              <h2>Deliveries per Courier</h2>
             </div>
-          </dl>
-        </section>
-      </main>
-    </div>
+            <div className="table-wrap">
+              {stats.deliveriesPerCourier.length === 0 ? (
+                <p className="empty-state">
+                  No completed or failed deliveries in this range.
+                </p>
+              ) : (
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Courier</th>
+                      <th>Email</th>
+                      <th>Delivered</th>
+                      <th>Failed</th>
+                      <th>Total</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {stats.deliveriesPerCourier.map((row) => (
+                      <tr key={row.courierId}>
+                        <td>{row.name}</td>
+                        <td>{row.email || '—'}</td>
+                        <td>{row.deliveredCount}</td>
+                        <td>{row.failedCount}</td>
+                        <td>{row.totalCount}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              )}
+            </div>
+          </section>
+        </>
+      ) : null}
+    </AdminLayout>
   );
 }

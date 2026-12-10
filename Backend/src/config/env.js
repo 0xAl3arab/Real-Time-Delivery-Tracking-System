@@ -21,3 +21,7 @@ for (const key of requiredVars) {
     throw new Error(`Missing required environment variable: ${key}`);
   }
 }
+
+if (!process.env.DATABASE_URL) {
+  process.env.DATABASE_URL = `postgresql://${encodeURIComponent(process.env.DB_USER)}:${encodeURIComponent(process.env.DB_PASSWORD)}@${process.env.DB_HOST}:${process.env.DB_PORT}/${process.env.DB_NAME}?schema=public`;
+}

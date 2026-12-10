@@ -1,0 +1,15 @@
+import { Router } from "express";
+import { requireAuth, requireRole } from "../../middleware/authMiddleware.js";
+import * as assignmentsController from "./assignments.controller.js";
+
+const router = Router();
+
+router.use(requireAuth, requireRole("ADMIN"));
+
+router.get("/unassigned", assignmentsController.listUnassigned);
+router.post("/assign", assignmentsController.assignPackages);
+router.post("/unassign", assignmentsController.unassignPackages);
+router.post("/reassign", assignmentsController.reassignPackages);
+router.get("/courier/:courierId", assignmentsController.listCourierPackages);
+
+export default router;

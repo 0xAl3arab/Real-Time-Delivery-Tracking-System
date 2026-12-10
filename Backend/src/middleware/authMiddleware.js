@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import pool from "../config/db.js";
+import prisma from "../config/db.js";
 
 function extractToken(req) {
   if (req.cookies?.token) {
@@ -14,7 +14,7 @@ function extractToken(req) {
   return null;
 }
 
-export async function authenticate(req, res, next) {
+export async function requireAuth(req, res, next) {
   const token = extractToken(req);
 
   if (!token) {
@@ -24,26 +24,35 @@ export async function authenticate(req, res, next) {
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
 
-    const { rows } = await pool.query(
-      `SELECT id, name, email, phone, role, is_active, created_at
-       FROM users
-       WHERE id = $1`,
-      [payload.id]
-    );
+    const user = await prisma.user.findUnique({
+      where: { id: payload.id },
+      select: {
+        id: true,
+        name: true,
+        email: true,
+        phone: true,
+        role: true,
+        createdAt: true,
+        deliveryProfile: {
+          select: { isActive: true },
+        },
+      },
+    });
 
-    const user = rows[0];
-    if (!user || !user.is_active) {
+    const isActive = user?.deliveryProfile?.isActive ?? true;
+    if (!user || !isActive) {
       return res.status(401).json({ error: "Invalid or inactive account" });
     }
 
-    req.user = user;
+    const { deliveryProfile: _, ...userFields } = user;
+    req.user = { ...userFields, isActive };
     next();
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });
   }
 }
 
-export function authorize(...allowedRoles) {
+export function requireRole(...allowedRoles) {
   return (req, res, next) => {
     if (!req.user) {
       return res.status(401).json({ error: "Authentication required" });

@@ -1,0 +1,109 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Role {
+  ADMIN
+  DELIVERY
+}
+
+enum PaymentMethod {
+  COD
+}
+
+enum AttemptResult {
+  DELIVERED
+  FAILED
+}
+
+model User {
+  id           Int      @id @default(autoincrement())
+  name         String   @db.VarChar(100)
+  email        String?  @unique @db.VarChar(255)
+  phone        String?  @unique @db.VarChar(30)
+  passwordHash String   @map("password_hash")
+  role         Role
+  createdAt    DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt    DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  deliveryProfile  DeliveryProfile?
+  assignedPackages Package[]         @relation("AssignedDriver")
+  deliveryAttempts DeliveryAttempt[]
+
+  @@map("users")
+}
+
+model DeliveryProfile {
+  userId         Int       @id @map("user_id")
+  maxWeightKg    Decimal?  @map("max_weight_kg") @db.Decimal(8, 2)
+  isActive       Boolean   @default(true) @map("is_active")
+  latitude       Float?    @map("latitude")
+  longitude      Float?    @map("longitude")
+  lastLocationAt DateTime? @map("last_location_at") @db.Timestamptz()
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt      DateTime  @updatedAt @map("updated_at") @db.Timestamptz()
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("delivery_profiles")
+}
+
+model Shop {
+  id        Int      @id @default(autoincrement())
+  name      String   @unique @db.VarChar(150)
+  phone     String   @db.VarChar(30)
+  address   String
+  isActive  Boolean  @default(true) @map("is_active")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt DateTime @updatedAt @map("updated_at") @db.Timestamptz()
+
+  packages Package[]
+
+  @@map("shops")
+}
+
+model Package {
+  id              Int           @id @default(autoincrement())
+  trackingNumber  String        @unique @map("tracking_number") @db.VarChar(50)
+  shopId          Int           @map("shop_id")
+  customerName    String        @map("customer_name") @db.VarChar(120)
+  customerPhone   String        @map("customer_phone") @db.VarChar(30)
+  address         String
+  city            String        @db.VarChar(100)
+  latitude        Float?        @map("lat")
+  longitude       Float?        @map("lng")
+  description     String?
+  weightKg        Decimal       @map("weight_kg") @db.Decimal(8, 2)
+  productPrice    Decimal       @default(0) @map("product_price") @db.Decimal(10, 2)
+  paymentMethod   PaymentMethod @default(COD) @map("payment_method")
+  amountToCollect Decimal       @default(0) @map("amount_to_collect") @db.Decimal(10, 2)
+  status          String        @default("RECEIVED") @db.VarChar(30)
+  driverId        Int?          @map("assigned_to")
+  createdAt       DateTime      @default(now()) @map("created_at") @db.Timestamptz()
+  updatedAt       DateTime      @updatedAt @map("updated_at") @db.Timestamptz()
+
+  shop             Shop              @relation(fields: [shopId], references: [id], onDelete: Restrict)
+  driver           User?             @relation("AssignedDriver", fields: [driverId], references: [id], onDelete: SetNull)
+  deliveryAttempts DeliveryAttempt[]
+
+  @@map("packages")
+}
+
+model DeliveryAttempt {
+  id            Int           @id @default(autoincrement())
+  packageId     Int           @map("package_id")
+  driverId      Int           @map("driver_id")
+  result        AttemptResult
+  failureReason String?       @map("failure_reason")
+  attemptedAt   DateTime      @default(now()) @map("attempted_at") @db.Timestamptz()
+
+  package Package @relation(fields: [packageId], references: [id], onDelete: Cascade)
+  driver  User    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+
+  @@map("delivery_attempts")
+}

@@ -1,0 +1,12 @@
+import { Router } from "express";
+import { requireAuth, requireRole } from "../../middleware/authMiddleware.js";
+import * as dashboardController from "./dashboard.controller.js";
+
+const router = Router();
+
+router.use(requireAuth, requireRole("ADMIN"));
+
+router.get("/history", dashboardController.getDeliveryHistory);
+router.get("/statistics", dashboardController.getStatistics);
+
+export default router;
