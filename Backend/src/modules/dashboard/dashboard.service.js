@@ -283,3 +283,142 @@ export async function getCashSummary({ startDate, endDate, courierId }) {
     couriers: rows,
   };
 }
+
+function escapeCsv(value) {
+  const str = value === null || value === undefined ? "" : String(value);
+  if (str.includes(",") || str.includes('"') || str.includes("\n")) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+}
+
+function toCsv(headers, rows) {
+  const headerLine = headers.map(escapeCsv).join(",");
+  const dataLines = rows.map((row) => row.map(escapeCsv).join(","));
+  return [headerLine, ...dataLines].join("\n");
+}
+
+export async function exportDeliveryHistoryCsv({
+  startDate,
+  endDate,
+  courierId,
+  shopId,
+  status,
+}) {
+  const updatedAtRange = buildUpdatedAtRange(startDate, endDate);
+
+  const where = {
+    status: status ? status : { in: HISTORY_STATUSES },
+    ...(courierId ? { driverId: courierId } : {}),
+    ...(shopId ? { shopId } : {}),
+    ...(updatedAtRange ? { updatedAt: updatedAtRange } : {}),
+  };
+
+  const rows = await prisma.package.findMany({
+    where,
+    orderBy: { updatedAt: "desc" },
+    select: {
+      trackingNumber: true,
+      customerName: true,
+      customerPhone: true,
+      city: true,
+      amountToCollect: true,
+      status: true,
+      updatedAt: true,
+      shop: { select: { name: true } },
+      driver: { select: { name: true } },
+    },
+  });
+
+  const headers = [
+    "Tracking Number",
+    "Shop",
+    "Courier",
+    "Customer",
+    "Phone",
+    "City",
+    "COD Amount",
+    "Status",
+    "Updated At",
+  ];
+
+  const csvRows = rows.map((pkg) => [
+    pkg.trackingNumber,
+    pkg.shop?.name ?? "",
+    pkg.driver?.name ?? "",
+    pkg.customerName,
+    pkg.customerPhone,
+    pkg.city,
+    Number(pkg.amountToCollect).toFixed(2),
+    pkg.status,
+    pkg.updatedAt.toISOString(),
+  ]);
+
+  return toCsv(headers, csvRows);
+}
+
+export async function getShopSettlements({ startDate, endDate }) {
+  const rangeFilter = buildUpdatedAtRange(startDate, endDate);
+
+  const groups = await prisma.package.groupBy({
+    by: ["shopId"],
+    where: {
+      status: "DELIVERED",
+      ...(rangeFilter ? { updatedAt: rangeFilter } : {}),
+    },
+    _count: { _all: true },
+    _sum: {
+      amountToCollect: true,
+      productPrice: true,
+    },
+  });
+
+  const shopIds = groups.map((g) => g.shopId);
+  const shops =
+    shopIds.length > 0
+      ? await prisma.shop.findMany({
+          where: { id: { in: shopIds } },
+          select: { id: true, name: true, phone: true },
+        })
+      : [];
+
+  const shopMap = new Map(shops.map((s) => [s.id, s]));
+
+  return groups
+    .map((g) => {
+      const shop = shopMap.get(g.shopId);
+      return {
+        shopId: g.shopId,
+        shopName: shop?.name ?? "Unknown",
+        shopPhone: shop?.phone ?? null,
+        deliveredCount: g._count._all,
+        totalProductPrice: Number(Number(g._sum.productPrice || 0).toFixed(2)),
+        totalCodCollected: Number(Number(g._sum.amountToCollect || 0).toFixed(2)),
+      };
+    })
+    .sort((a, b) => b.totalCodCollected - a.totalCodCollected);
+}
+
+export async function exportShopSettlementsCsv({ startDate, endDate }) {
+  const settlements = await getShopSettlements({ startDate, endDate });
+
+  const headers = [
+    "Shop ID",
+    "Shop Name",
+    "Shop Phone",
+    "Delivered Packages",
+    "Total Product Price",
+    "Total COD Collected",
+  ];
+
+  const csvRows = settlements.map((s) => [
+    s.shopId,
+    s.shopName,
+    s.shopPhone ?? "",
+    s.deliveredCount,
+    s.totalProductPrice.toFixed(2),
+    s.totalCodCollected.toFixed(2),
+  ]);
+
+  return toCsv(headers, csvRows);
+}
