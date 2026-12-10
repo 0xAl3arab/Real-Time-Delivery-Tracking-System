@@ -8,6 +8,7 @@ import {
   updateCourierStatus,
 } from '../api/couriersApi';
 import AdminLayout from '../components/AdminLayout';
+import CourierMapPanel from '../components/CourierMapPanel';
 
 const EMPTY_FORM = { name: '', email: '', phone: '', password: '' };
 
@@ -29,6 +30,7 @@ export default function CouriersPage() {
 
   const [activePackagesCourier, setActivePackagesCourier] = useState(null);
   const [activePackages, setActivePackages] = useState([]);
+  const [mapCourier, setMapCourier] = useState(null);
 
   async function loadCouriers() {
     try {
@@ -52,6 +54,10 @@ export default function CouriersPage() {
     if (filter === 'inactive') return !c.isActive;
     return true;
   });
+
+  const availableLocationCouriers = couriers.filter(
+    (c) => c.locationStatus === 'AVAILABLE'
+  );
 
   async function handleCreate(e) {
     e.preventDefault();
@@ -146,6 +152,13 @@ export default function CouriersPage() {
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
+
+      <CourierMapPanel
+        courier={mapCourier}
+        availableCouriers={availableLocationCouriers}
+        onSelectCourier={setMapCourier}
+        onClose={() => setMapCourier(null)}
+      />
 
       <section className="panel">
         <div className="panel-header">
@@ -391,6 +404,13 @@ export default function CouriersPage() {
                         </div>
                       ) : (
                         <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-sm btn-outline"
+                            onClick={() => setMapCourier(courier)}
+                          >
+                            Map
+                          </button>
                           <button
                             type="button"
                             className="btn-sm btn-outline"
