@@ -38,11 +38,10 @@ export default function PackageHistoryPanel({ history, onClose }) {
                   <td>{attempt.courier?.name || '—'}</td>
                   <td>
                     <span
-                      className={`badge ${
-                        attempt.result === 'DELIVERED'
+                      className={`badge ${attempt.result === 'DELIVERED'
                           ? 'badge-green'
                           : 'badge-red'
-                      }`}
+                        }`}
                     >
                       {attempt.result}
                     </span>

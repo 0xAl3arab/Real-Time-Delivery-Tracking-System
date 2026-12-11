@@ -7,6 +7,7 @@ import {
   updateShopStatus,
 } from '../api/shopsApi';
 import AdminLayout from '../components/AdminLayout';
+import Pagination from '../components/Pagination';
 
 const EMPTY_FORM = { name: '', phone: '', address: '' };
 
@@ -336,29 +337,11 @@ export default function ShopsPage() {
           )}
         </div>
 
-        <div className="pagination-bar">
-          <span className="pagination-info">
-            Page {pagination.page} of {pagination.totalPages}
-          </span>
-          <div className="row-actions">
-            <button
-              type="button"
-              className="btn-sm btn-outline"
-              disabled={pagination.page <= 1}
-              onClick={() => setPage((p) => p - 1)}
-            >
-              Previous
-            </button>
-            <button
-              type="button"
-              className="btn-sm btn-outline"
-              disabled={pagination.page >= pagination.totalPages}
-              onClick={() => setPage((p) => p + 1)}
-            >
-              Next
-            </button>
-          </div>
-        </div>
+        <Pagination
+          page={pagination.page}
+          totalPages={pagination.totalPages}
+          onPageChange={setPage}
+        />
       </section>
     </AdminLayout>
   );

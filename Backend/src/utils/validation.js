@@ -1,5 +1,12 @@
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
+export function httpError(status, message, details) {
+  const error = new Error(message);
+  error.status = status;
+  if (details) error.details = details;
+  return error;
+}
+
 export function isValidEmail(email) {
   return typeof email === "string" && EMAIL_REGEX.test(email.trim());
 }

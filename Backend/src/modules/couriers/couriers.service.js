@@ -1,77 +1,47 @@
-import prisma from "../../config/db.js";
+import pool from "../../config/db.js";
+import { httpError } from "../../utils/validation.js";
 import { createUserAccount, hashPassword } from "../users/users.service.js";
 
-const ACTIVE_PACKAGE_STATUSES = ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"];
+const ACTIVE_STATUSES = ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"];
 
-const COURIER_SELECT = {
-  id: true,
-  name: true,
-  email: true,
-  phone: true,
-  role: true,
-  createdAt: true,
-  updatedAt: true,
-  deliveryProfile: {
-    select: {
-      isActive: true,
-      latitude: true,
-      longitude: true,
-      lastLocationAt: true,
-    },
-  },
-};
+const COURIER_SELECT = `
+  SELECT u.id, u.name, u.email, u.phone, u.role,
+         u.created_at AS "createdAt", u.updated_at AS "updatedAt",
+         COALESCE(dp.is_active, TRUE) AS "isActive",
+         dp.latitude, dp.longitude, dp.last_location_at AS "lastLocationAt"
+  FROM users u
+  LEFT JOIN delivery_profiles dp ON dp.user_id = u.id
+`;
 
-function formatCourier(user) {
-  const profile = user.deliveryProfile;
-  const latitude = profile?.latitude ?? null;
-  const longitude = profile?.longitude ?? null;
-  const lastLocationAt = profile?.lastLocationAt ?? null;
-  const locationStatus =
-    latitude !== null && longitude !== null ? "AVAILABLE" : "UNAVAILABLE";
-
+function formatCourier(row) {
+  const hasLocation = row.latitude !== null && row.longitude !== null;
   return {
-    id: user.id,
-    name: user.name,
-    email: user.email,
-    phone: user.phone,
-    role: user.role,
-    isActive: profile?.isActive ?? true,
-    latitude,
-    longitude,
-    lastLocationAt,
-    locationStatus,
-    createdAt: user.createdAt,
-    updatedAt: user.updatedAt,
+    id: row.id,
+    name: row.name,
+    email: row.email,
+    phone: row.phone,
+    role: row.role,
+    isActive: row.isActive ?? true,
+    latitude: row.latitude ?? null,
+    longitude: row.longitude ?? null,
+    lastLocationAt: row.lastLocationAt ?? null,
+    locationStatus: hasLocation ? "AVAILABLE" : "UNAVAILABLE",
+    createdAt: row.createdAt,
+    updatedAt: row.updatedAt,
   };
 }
 
-function handleUniqueConstraint(err) {
-  if (err.code === "P2002") {
-    const target = err.meta?.target;
-    const isPhone = Array.isArray(target)
-      ? target.includes("phone")
-      : String(target || "").includes("phone");
-
-    const error = new Error(
-      isPhone ? "Phone is already registered" : "Email is already registered"
-    );
-    error.status = 409;
-    throw error;
+function throwIfDuplicate(err) {
+  if (err.code === "23505") {
+    const isPhone = String(err.constraint || err.detail || "").toLowerCase().includes("phone");
+    throw httpError(409, isPhone ? "Phone is already registered" : "Email is already registered");
   }
   throw err;
 }
 
-async function ensureCourierExists(id) {
-  const existing = await prisma.user.findFirst({
-    where: { id, role: "DELIVERY" },
-    select: { id: true },
-  });
-
-  if (!existing) {
-    const error = new Error("Courier not found");
-    error.status = 404;
-    throw error;
-  }
+async function findCourierOrThrow(id) {
+  const { rows } = await pool.query("SELECT id FROM users WHERE id = $1 AND role = 'DELIVERY'", [id]);
+  if (!rows[0]) throw httpError(404, "Courier not found");
 }
 
 export async function createCourier({ name, email, phone, password }) {
@@ -83,170 +53,135 @@ export async function createCourier({ name, email, phone, password }) {
       password,
       role: "DELIVERY",
       createDeliveryProfile: true,
-      select: COURIER_SELECT,
     });
-
-    return formatCourier(user);
+    return getCourierById(user.id);
   } catch (err) {
-    handleUniqueConstraint(err);
+    throwIfDuplicate(err);
   }
 }
 
 export async function listCouriers({ isActive }) {
-  const where = {
-    role: "DELIVERY",
-    ...(isActive !== undefined
-      ? { deliveryProfile: { is: { isActive } } }
-      : {}),
-  };
+  const values = [];
+  let where = "WHERE u.role = 'DELIVERY'";
+  if (isActive !== undefined) {
+    values.push(isActive);
+    where += ` AND COALESCE(dp.is_active, TRUE) = $1`;
+  }
 
-  const users = await prisma.user.findMany({
-    where,
-    orderBy: { createdAt: "desc" },
-    select: COURIER_SELECT,
-  });
-
-  return users.map(formatCourier);
+  const { rows } = await pool.query(`${COURIER_SELECT} ${where} ORDER BY u.created_at DESC`, values);
+  return rows.map(formatCourier);
 }
 
 export async function getCourierById(id) {
-  const user = await prisma.user.findFirst({
-    where: { id, role: "DELIVERY" },
-    select: COURIER_SELECT,
-  });
-
-  if (!user) {
-    const error = new Error("Courier not found");
-    error.status = 404;
-    throw error;
-  }
-
-  return formatCourier(user);
+  const { rows } = await pool.query(`${COURIER_SELECT} WHERE u.id = $1 AND u.role = 'DELIVERY'`, [id]);
+  if (!rows[0]) throw httpError(404, "Courier not found");
+  return formatCourier(rows[0]);
 }
 
 export async function updateCourier(id, data) {
-  await ensureCourierExists(id);
+  await findCourierOrThrow(id);
+
+  const updates = [];
+  const values = [];
+  if (data.name !== undefined) {
+    values.push(data.name);
+    updates.push(`name = $${values.length}`);
+  }
+  if (data.phone !== undefined) {
+    values.push(data.phone);
+    updates.push(`phone = $${values.length}`);
+  }
+  updates.push("updated_at = CURRENT_TIMESTAMP");
+  values.push(id);
 
   try {
-    const updated = await prisma.user.update({
-      where: { id },
-      data,
-      select: COURIER_SELECT,
-    });
-
-    return formatCourier(updated);
+    await pool.query(`UPDATE users SET ${updates.join(", ")} WHERE id = $${values.length}`, values);
+    return getCourierById(id);
   } catch (err) {
-    handleUniqueConstraint(err);
+    throwIfDuplicate(err);
   }
 }
 
 export async function updateCourierStatus(id, isActive) {
-  await ensureCourierExists(id);
+  await findCourierOrThrow(id);
 
   if (!isActive) {
-    const activeCount = await prisma.package.count({
-      where: {
-        driverId: id,
-        status: { in: ACTIVE_PACKAGE_STATUSES },
-      },
-    });
-
-    if (activeCount > 0) {
-      const error = new Error(
-        `Cannot deactivate courier with ${activeCount} active package(s) in ASSIGNED, PICKED_UP, or IN_TRANSIT`
+    const { rows } = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM packages WHERE assigned_to = $1 AND status = ANY($2::text[])`,
+      [id, ACTIVE_STATUSES]
+    );
+    if (rows[0].count > 0) {
+      throw httpError(
+        409,
+        `Cannot deactivate courier with ${rows[0].count} active package(s) in ASSIGNED, PICKED_UP, or IN_TRANSIT`
       );
-      error.status = 409;
-      throw error;
     }
   }
 
-  await prisma.deliveryProfile.upsert({
-    where: { userId: id },
-    update: { isActive },
-    create: { userId: id, isActive },
-  });
+  await pool.query(
+    `INSERT INTO delivery_profiles (user_id, is_active) VALUES ($1, $2)
+     ON CONFLICT (user_id) DO UPDATE SET is_active = EXCLUDED.is_active, updated_at = CURRENT_TIMESTAMP`,
+    [id, isActive]
+  );
 
   return getCourierById(id);
 }
 
-export async function getCourierMonitoring() {
-  const [couriers, groupedCounts] = await Promise.all([
-    prisma.user.findMany({
-      where: { role: "DELIVERY" },
-      orderBy: { name: "asc" },
-      select: COURIER_SELECT,
-    }),
-    prisma.package.groupBy({
-      by: ["driverId", "status"],
-      where: { driverId: { not: null } },
-      _count: { _all: true },
-    }),
+export async function resetCourierPassword(id, password) {
+  await findCourierOrThrow(id);
+  const passwordHash = await hashPassword(password);
+  await pool.query("UPDATE users SET password_hash = $1, updated_at = CURRENT_TIMESTAMP WHERE id = $2", [
+    passwordHash,
+    id,
   ]);
+}
 
-  const countsByDriver = new Map();
-  for (const row of groupedCounts) {
-    if (!countsByDriver.has(row.driverId)) {
-      countsByDriver.set(row.driverId, {
-        activePackagesCount: 0,
-        statusCounts: {},
-      });
-    }
-    const entry = countsByDriver.get(row.driverId);
-    const count = row._count._all;
-    entry.statusCounts[row.status] = count;
-    if (ACTIVE_PACKAGE_STATUSES.includes(row.status)) {
-      entry.activePackagesCount += count;
-    }
-  }
+export async function getCourierMonitoring() {
+  const { rows: couriers } = await pool.query(`${COURIER_SELECT} WHERE u.role = 'DELIVERY' ORDER BY u.name ASC`);
+  const { rows: counts } = await pool.query(
+    `SELECT assigned_to AS "driverId", status, COUNT(*)::int AS count
+     FROM packages WHERE assigned_to IS NOT NULL GROUP BY assigned_to, status`
+  );
 
   return couriers.map((courier) => {
-    const formatted = formatCourier(courier);
-    const summary = countsByDriver.get(courier.id) || {
-      activePackagesCount: 0,
-      statusCounts: {},
-    };
+    const statusCounts = {};
+    let activePackagesCount = 0;
+
+    for (const row of counts) {
+      if (row.driverId === courier.id) {
+        statusCounts[row.status] = row.count;
+        if (ACTIVE_STATUSES.includes(row.status)) {
+          activePackagesCount += row.count;
+        }
+      }
+    }
 
     return {
-      ...formatted,
-      activePackagesCount: summary.activePackagesCount,
-      statusCounts: summary.statusCounts,
+      ...formatCourier(courier),
+      activePackagesCount,
+      statusCounts,
     };
   });
 }
 
 export async function getCourierActivePackages(id) {
-  await ensureCourierExists(id);
+  await findCourierOrThrow(id);
 
-  return prisma.package.findMany({
-    where: {
-      driverId: id,
-      status: { in: ACTIVE_PACKAGE_STATUSES },
-    },
-    orderBy: { updatedAt: "desc" },
-    select: {
-      id: true,
-      trackingNumber: true,
-      customerName: true,
-      customerPhone: true,
-      address: true,
-      city: true,
-      weightKg: true,
-      amountToCollect: true,
-      status: true,
-      updatedAt: true,
-      shop: {
-        select: { id: true, name: true },
-      },
-    },
-  });
-}
+  const { rows } = await pool.query(
+    `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
+            p.customer_phone AS "customerPhone", p.address, p.city,
+            p.weight_kg AS "weightKg", p.amount_to_collect AS "amountToCollect",
+            p.status, p.updated_at AS "updatedAt",
+            s.id AS "shopId", s.name AS "shopName"
+     FROM packages p
+     JOIN shops s ON s.id = p.shop_id
+     WHERE p.assigned_to = $1 AND p.status = ANY($2::text[])
+     ORDER BY p.updated_at DESC`,
+    [id, ACTIVE_STATUSES]
+  );
 
-export async function resetCourierPassword(id, password) {
-  await ensureCourierExists(id);
-
-  const passwordHash = await hashPassword(password);
-  await prisma.user.update({
-    where: { id },
-    data: { passwordHash },
-  });
+  return rows.map(({ shopId, shopName, ...pkg }) => ({
+    ...pkg,
+    shop: { id: shopId, name: shopName },
+  }));
 }

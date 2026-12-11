@@ -1,5 +1,5 @@
 import jwt from "jsonwebtoken";
-import prisma from "../config/db.js";
+import pool from "../config/db.js";
 
 function extractToken(req) {
   if (req.cookies?.token) {
@@ -24,28 +24,22 @@ export async function requireAuth(req, res, next) {
   try {
     const payload = jwt.verify(token, process.env.JWT_SECRET);
 
-    const user = await prisma.user.findUnique({
-      where: { id: payload.id },
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        phone: true,
-        role: true,
-        createdAt: true,
-        deliveryProfile: {
-          select: { isActive: true },
-        },
-      },
-    });
+    const { rows } = await pool.query(
+      `SELECT u.id, u.name, u.email, u.phone, u.role,
+              u.created_at AS "createdAt",
+              COALESCE(dp.is_active, TRUE) AS "isActive"
+       FROM users u
+       LEFT JOIN delivery_profiles dp ON dp.user_id = u.id
+       WHERE u.id = $1`,
+      [payload.id]
+    );
 
-    const isActive = user?.deliveryProfile?.isActive ?? true;
-    if (!user || !isActive) {
+    const user = rows[0];
+    if (!user || !user.isActive) {
       return res.status(401).json({ error: "Invalid or inactive account" });
     }
 
-    const { deliveryProfile: _, ...userFields } = user;
-    req.user = { ...userFields, isActive };
+    req.user = user;
     next();
   } catch {
     return res.status(401).json({ error: "Invalid or expired token" });

@@ -1,13 +1,7 @@
-import { apiRequest } from './client';
+import { apiRequest, toQueryString } from './client';
 
-export function getUnassignedPackages({ shopId, city, page = 1, limit = 10 } = {}) {
-  const params = new URLSearchParams();
-  if (shopId) params.set('shopId', String(shopId));
-  if (city) params.set('city', city);
-  params.set('page', String(page));
-  params.set('limit', String(limit));
-
-  return apiRequest(`/assignments/unassigned?${params.toString()}`);
+export function getUnassignedPackages(filters = {}) {
+  return apiRequest(`/assignments/unassigned${toQueryString({ page: 1, limit: 10, ...filters })}`);
 }
 
 export function assignPackages(courierId, packageIds) {
@@ -32,6 +26,5 @@ export function reassignPackages(courierId, packageIds) {
 }
 
 export function getCourierPackages(courierId, status) {
-  const query = status ? `?status=${encodeURIComponent(status)}` : '';
-  return apiRequest(`/assignments/courier/${courierId}${query}`);
+  return apiRequest(`/assignments/courier/${courierId}${toQueryString({ status })}`);
 }

@@ -1,7 +1,7 @@
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import express from "express";
-import prisma from "./config/db.js";
+import pool from "./config/db.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import assignmentsRoutes from "./modules/assignments/assignments.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
@@ -25,7 +25,7 @@ app.use(cookieParser());
 
 app.get("/health", async (req, res) => {
   try {
-    await prisma.$queryRaw`SELECT 1`;
+    await pool.query("SELECT 1");
     res.json({ status: "ok", database: "connected" });
   } catch {
     res.status(503).json({ status: "error", database: "disconnected" });

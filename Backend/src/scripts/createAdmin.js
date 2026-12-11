@@ -1,7 +1,7 @@
 import readline from "readline/promises";
 import { stdin as input, stdout as output } from "process";
 import "../config/env.js";
-import prisma from "../config/db.js";
+import pool, { initDb } from "../config/db.js";
 import { createUserAccount } from "../modules/users/users.service.js";
 import {
   isStrongPassword,
@@ -13,14 +13,15 @@ async function createInitialAdmin() {
   const rl = readline.createInterface({ input, output });
 
   try {
-    const existingAdmin = await prisma.user.findFirst({
-      where: { role: "ADMIN" },
-      select: { id: true, email: true },
-    });
+    await initDb();
 
-    if (existingAdmin) {
+    const { rows: existingAdmins } = await pool.query(
+      "SELECT id, email FROM users WHERE role = 'ADMIN' LIMIT 1"
+    );
+
+    if (existingAdmins.length > 0) {
       console.log(
-        `An admin account already exists (${existingAdmin.email}). Aborting.`
+        `An admin account already exists (${existingAdmins[0].email}). Aborting.`
       );
       return;
     }
@@ -48,19 +49,12 @@ async function createInitialAdmin() {
       email: normalizeEmail(email),
       password,
       role: "ADMIN",
-      select: {
-        id: true,
-        name: true,
-        email: true,
-        role: true,
-        createdAt: true,
-      },
     });
 
     console.log("Initial admin account created:", admin);
   } finally {
     rl.close();
-    await prisma.$disconnect();
+    await pool.end();
   }
 }
 

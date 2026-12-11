@@ -1,5 +1,5 @@
 import bcrypt from "bcryptjs";
-import prisma from "../../config/db.js";
+import { withTransaction } from "../../config/db.js";
 
 const SALT_ROUNDS = 10;
 
@@ -14,22 +14,30 @@ export async function createUserAccount({
   password,
   role,
   createDeliveryProfile = false,
-  select,
 }) {
   const passwordHash = await hashPassword(password);
 
-  return prisma.user.create({
-    data: {
-      name,
-      email,
-      phone,
-      passwordHash,
-      role,
-      ...(createDeliveryProfile
-        ? { deliveryProfile: { create: { isActive: true } } }
-        : {}),
-    },
-    select,
+  return withTransaction(async (client) => {
+    const { rows } = await client.query(
+      `INSERT INTO users (name, email, phone, password_hash, role)
+       VALUES ($1, $2, $3, $4, $5)
+       RETURNING id, name, email, phone, role,
+                 created_at AS "createdAt",
+                 updated_at AS "updatedAt"`,
+      [name, email, phone, passwordHash, role]
+    );
+
+    const user = rows[0];
+
+    if (createDeliveryProfile) {
+      await client.query(
+        `INSERT INTO delivery_profiles (user_id, is_active)
+         VALUES ($1, TRUE)`,
+        [user.id]
+      );
+    }
+
+    return user;
   });
 }
 

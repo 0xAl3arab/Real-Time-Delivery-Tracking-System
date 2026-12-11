@@ -1,24 +1,21 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
-import prisma from "../../config/db.js";
+import pool from "../../config/db.js";
 
 export async function loginWithCredentials({ email, password }) {
-  const user = await prisma.user.findUnique({
-    where: { email },
-    select: {
-      id: true,
-      name: true,
-      email: true,
-      phone: true,
-      passwordHash: true,
-      role: true,
-      createdAt: true,
-      deliveryProfile: {
-        select: { isActive: true },
-      },
-    },
-  });
+  const { rows } = await pool.query(
+    `SELECT u.id, u.name, u.email, u.phone,
+            u.password_hash AS "passwordHash",
+            u.role,
+            u.created_at AS "createdAt",
+            COALESCE(dp.is_active, TRUE) AS "isActive"
+     FROM users u
+     LEFT JOIN delivery_profiles dp ON dp.user_id = u.id
+     WHERE u.email = $1`,
+    [email]
+  );
 
+  const user = rows[0];
   if (!user) {
     const error = new Error("Invalid email or password");
     error.status = 401;
@@ -32,8 +29,7 @@ export async function loginWithCredentials({ email, password }) {
     throw error;
   }
 
-  const isActive = user.deliveryProfile?.isActive ?? true;
-  if (!isActive) {
+  if (!user.isActive) {
     const error = new Error("Account is deactivated");
     error.status = 403;
     throw error;
@@ -45,6 +41,6 @@ export async function loginWithCredentials({ email, password }) {
     { expiresIn: process.env.JWT_EXPIRES_IN || "1d" }
   );
 
-  const { passwordHash: _, deliveryProfile: __, ...userFields } = user;
-  return { user: { ...userFields, isActive }, token };
+  const { passwordHash: _, ...safeUser } = user;
+  return { user: safeUser, token };
 }
