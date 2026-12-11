@@ -7,6 +7,13 @@ const __dirname = path.dirname(__filename);
 
 dotenv.config({ path: path.resolve(__dirname, "../../../.env") });
 
+// Support the Docker/PostgreSQL variable names and the existing backend names.
+process.env.DB_HOST ||= process.env.POSTGRES_HOST;
+process.env.DB_PORT ||= process.env.POSTGRES_PORT;
+process.env.DB_NAME ||= process.env.POSTGRES_DB;
+process.env.DB_USER ||= process.env.POSTGRES_USER;
+process.env.DB_PASSWORD ||= process.env.POSTGRES_PASSWORD;
+
 const requiredVars = [
   "DB_HOST",
   "DB_PORT",

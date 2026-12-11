@@ -25,6 +25,10 @@ export default function LoginPage() {
     return <Navigate to="/admin" replace />;
   }
 
+  if (user && user.role === 'DELIVERY') {
+    return <Navigate to="/courier" replace />;
+  }
+
   async function handleSubmit(e) {
     e.preventDefault();
     setError('');
@@ -32,11 +36,13 @@ export default function LoginPage() {
 
     try {
       const loggedInUser = await login(email, password);
-      if (loggedInUser.role !== 'ADMIN') {
-        setError('Only administrator accounts can access this portal.');
-        return;
+      if (loggedInUser.role === 'ADMIN') {
+        navigate('/admin', { replace: true });
+      } else if (loggedInUser.role === 'DELIVERY') {
+        navigate('/courier', { replace: true });
+      } else {
+        setError('This account does not have portal access.');
       }
-      navigate('/admin', { replace: true });
     } catch (err) {
       setError(err.message);
     } finally {
@@ -56,7 +62,7 @@ export default function LoginPage() {
         </div>
 
         <p className="auth-subtitle">
-          Enter your administrator credentials to continue.
+          Enter your administrator or courier credentials to continue.
         </p>
 
         {error && (

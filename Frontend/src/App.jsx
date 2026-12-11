@@ -7,6 +7,8 @@ import CouriersPage from './pages/CouriersPage';
 import FailedPackagesPage from './pages/FailedPackagesPage';
 import HistoryPage from './pages/HistoryPage';
 import LoginPage from './pages/LoginPage';
+import CourierDashboard from './pages/CourierDashboard';
+import TrackingPage from './pages/TrackingPage';
 import PackagesPage from './pages/PackagesPage';
 import ShopsPage from './pages/ShopsPage';
 
@@ -16,6 +18,15 @@ function App() {
       <BrowserRouter>
         <Routes>
           <Route path="/login" element={<LoginPage />} />
+          <Route path="/track" element={<TrackingPage />} />
+          <Route
+            path="/courier"
+            element={
+              <ProtectedRoute allowedRoles={['DELIVERY']}>
+                <CourierDashboard />
+              </ProtectedRoute>
+            }
+          />
           <Route
             path="/admin"
             element={
