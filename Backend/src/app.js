@@ -5,6 +5,7 @@ import pool from "./config/db.js";
 import { errorHandler } from "./middleware/errorHandler.js";
 import assignmentsRoutes from "./modules/assignments/assignments.routes.js";
 import authRoutes from "./modules/auth/auth.routes.js";
+import courierRoutes from "./modules/courier/courier.routes.js";
 import couriersRoutes from "./modules/couriers/couriers.routes.js";
 import dashboardRoutes from "./modules/dashboard/dashboard.routes.js";
 import packagesRoutes from "./modules/packages/packages.routes.js";
@@ -33,6 +34,7 @@ app.get("/health", async (req, res) => {
 });
 
 app.use("/api/auth", authRoutes);
+app.use("/api/courier", courierRoutes);
 app.use("/api/couriers", couriersRoutes);
 app.use("/api/dashboard", dashboardRoutes);
 app.use("/api/users", usersRoutes);
