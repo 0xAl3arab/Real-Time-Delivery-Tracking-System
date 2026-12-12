@@ -1,6 +1,7 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { trackPackage } from '../api/courierApi';
 import BrandMark from '../components/BrandMark';
+import { trackingSocket } from '../realtime';
 
 const STEPS = ['RECEIVED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
@@ -9,6 +10,60 @@ export default function TrackingPage() {
   const [packageInfo, setPackageInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
+  const [liveLocation, setLiveLocation] = useState(null);
+  const [socketConnected, setSocketConnected] = useState(trackingSocket.connected);
+
+  useEffect(() => {
+    function onConnect() {
+      setSocketConnected(true);
+    }
+    function onDisconnect() {
+      setSocketConnected(false);
+    }
+    trackingSocket.on('connect', onConnect);
+    trackingSocket.on('disconnect', onDisconnect);
+    return () => {
+      trackingSocket.off('connect', onConnect);
+      trackingSocket.off('disconnect', onDisconnect);
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!packageInfo?.trackingNumber) return undefined;
+
+    function onStatus(update) {
+      setPackageInfo((current) => current?.trackingNumber === update.trackingNumber
+        ? { ...current, status: update.status, updatedAt: update.updatedAt }
+        : current);
+    }
+
+    function onLocation(update) {
+      setLiveLocation({
+        latitude: update.latitude,
+        longitude: update.longitude,
+        lastLocationAt: update.lastLocationAt,
+      });
+    }
+
+    trackingSocket.emit(
+      'tracking:subscribe',
+      { trackingNumber: packageInfo.trackingNumber },
+      (response) => {
+        if (response?.ok && response.location) setLiveLocation(response.location);
+        if (response && !response.ok) setError(response.error);
+      }
+    );
+    trackingSocket.on('tracking:status', onStatus);
+    trackingSocket.on('tracking:location', onLocation);
+
+    return () => {
+      trackingSocket.emit('tracking:unsubscribe', {
+        trackingNumber: packageInfo.trackingNumber,
+      });
+      trackingSocket.off('tracking:status', onStatus);
+      trackingSocket.off('tracking:location', onLocation);
+    };
+  }, [packageInfo?.trackingNumber]);
 
   async function handleSubmit(e) {
     e.preventDefault();
@@ -17,6 +72,7 @@ export default function TrackingPage() {
     setPackageInfo(null);
     try {
       const data = await trackPackage(trackingNumber);
+      setLiveLocation(data.package.courierLocation || null);
       setPackageInfo(data.package);
     } catch (err) {
       setError(err.message);
@@ -24,6 +80,20 @@ export default function TrackingPage() {
       setLoading(false);
     }
   }
+
+  function buildMapUrl() {
+    const courier = liveLocation;
+    const destination = packageInfo?.destination;
+    const latitude = courier?.latitude ?? destination?.latitude;
+    const longitude = courier?.longitude ?? destination?.longitude;
+    if (!latitude || !longitude) return null;
+
+    const delta = 0.015;
+    const bbox = `${longitude - delta},${latitude - delta},${longitude + delta},${latitude + delta}`;
+    return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${latitude},${longitude}`;
+  }
+
+  const mapUrl = packageInfo ? buildMapUrl() : null;
 
   return (
     <main className="tracking-shell">
@@ -57,17 +127,27 @@ export default function TrackingPage() {
                 <span>Tracking number</span>
                 <strong className="mono">{packageInfo.trackingNumber}</strong>
               </div>
-              <span className={`status-badge status-${packageInfo.status.toLowerCase()}`}>
-                {packageInfo.status}
-              </span>
+              <div className="tracking-status-group">
+                <span className={`status-badge status-${packageInfo.status.toLowerCase()}`}>
+                  {packageInfo.status}
+                </span>
+                <span className={socketConnected ? 'realtime-live' : 'realtime-offline'}>
+                  {socketConnected ? '● Live' : '○ Reconnecting'}
+                </span>
+              </div>
             </div>
 
             {STEPS.includes(packageInfo.status) && (
               <div className="tracking-progress">
                 {STEPS.map((step, index) => {
                   const currentIndex = STEPS.indexOf(packageInfo.status);
+                  const isReached = index <= currentIndex;
+                  const isCurrent = index === currentIndex;
                   return (
-                    <div className={index <= currentIndex ? 'tracking-step active' : 'tracking-step'} key={step}>
+                    <div
+                      className={`tracking-step ${isReached ? 'reached' : 'future'} ${isCurrent ? 'current' : ''}`}
+                      key={step}
+                    >
                       <span>{index + 1}</span>
                       <small>{step.replaceAll('_', ' ')}</small>
                     </div>
@@ -76,11 +156,53 @@ export default function TrackingPage() {
               </div>
             )}
 
+            {(['FAILED', 'RETURNED'].includes(packageInfo.status)) && (
+              <div className="tracking-exception">
+                <strong>{packageInfo.status}</strong>
+                <span>
+                  {packageInfo.status === 'FAILED'
+                    ? 'The courier was unable to complete this attempt.'
+                    : 'The package has been returned to the shop.'}
+                </span>
+              </div>
+            )}
+
             <dl className="tracking-details">
               <div><dt>Shop</dt><dd>{packageInfo.shopName}</dd></div>
               <div><dt>City</dt><dd>{packageInfo.city}</dd></div>
               <div><dt>Last update</dt><dd>{new Date(packageInfo.updatedAt).toLocaleString()}</dd></div>
             </dl>
+
+            <section className="tracking-live-map">
+              <div className="tracking-map-header">
+                <h2>Live delivery location</h2>
+                {liveLocation?.lastLocationAt && (
+                  <span>Updated {new Date(liveLocation.lastLocationAt).toLocaleTimeString()}</span>
+                )}
+              </div>
+              {mapUrl ? (
+                <>
+                  <iframe
+                    title={`Live map for ${packageInfo.trackingNumber}`}
+                    src={mapUrl}
+                    className="tracking-map-frame"
+                  />
+                  {liveLocation ? (
+                    <p className="tracking-map-coordinates">
+                      Courier position: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
+                    </p>
+                  ) : (
+                    <p className="tracking-map-coordinates">
+                      Showing the destination area until the courier shares GPS data.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <div className="empty-state-card">
+                  Map coordinates are not available for this package yet.
+                </div>
+              )}
+            </section>
 
             {packageInfo.attempts.length > 0 && (
               <div className="tracking-attempts">

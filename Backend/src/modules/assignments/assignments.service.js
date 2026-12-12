@@ -1,5 +1,6 @@
 import pool, { withTransaction } from "../../config/db.js";
 import { httpError } from "../../utils/validation.js";
+import { publishPackageStatus } from "../../realtime.js";
 
 const SELECT_SQL = `
   SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
@@ -93,7 +94,7 @@ export async function listUnassignedPackages({ shopId, city, page, limit }) {
 }
 
 export async function assignPackages({ courierId, packageIds }) {
-  return withTransaction(async (client) => {
+  const packages = await withTransaction(async (client) => {
     await ensureActiveCourier(client, courierId);
     await checkBatchPackages(client, packageIds, "RECEIVED");
 
@@ -106,10 +107,13 @@ export async function assignPackages({ courierId, packageIds }) {
     const { rows } = await client.query(`${SELECT_SQL} WHERE p.id = ANY($1::int[]) ORDER BY p.id ASC`, [packageIds]);
     return rows.map(formatPkg);
   });
+
+  packages.forEach((pkg) => publishPackageStatus(pkg.trackingNumber, pkg.status, pkg.updatedAt));
+  return packages;
 }
 
 export async function unassignPackages({ packageIds }) {
-  return withTransaction(async (client) => {
+  const packages = await withTransaction(async (client) => {
     await checkBatchPackages(client, packageIds, "ASSIGNED");
 
     await client.query(
@@ -121,6 +125,9 @@ export async function unassignPackages({ packageIds }) {
     const { rows } = await client.query(`${SELECT_SQL} WHERE p.id = ANY($1::int[]) ORDER BY p.id ASC`, [packageIds]);
     return rows.map(formatPkg);
   });
+
+  packages.forEach((pkg) => publishPackageStatus(pkg.trackingNumber, pkg.status, pkg.updatedAt));
+  return packages;
 }
 
 export async function reassignPackages({ courierId, packageIds }) {

@@ -2,6 +2,7 @@ import crypto from "crypto";
 import pool, { withTransaction } from "../../config/db.js";
 import { httpError } from "../../utils/validation.js";
 import { ensureActiveShop } from "../shops/shops.service.js";
+import { publishPackageStatus } from "../../realtime.js";
 
 const PACKAGE_SELECT = `
   SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
@@ -239,10 +240,12 @@ export async function listFailedPackages({ shopId, courierId, city, page, limit 
 }
 
 export async function retryFailedPackage(id) {
+  let trackingNumber;
   await withTransaction(async (client) => {
-    const { rows } = await client.query("SELECT id, status FROM packages WHERE id = $1 FOR UPDATE", [id]);
+    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status FROM packages WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) throw httpError(404, "Package not found");
     if (rows[0].status !== "FAILED") throw httpError(409, "Only FAILED packages can be retried");
+    trackingNumber = rows[0].trackingNumber;
 
     await client.query(
       "UPDATE packages SET status = 'RECEIVED', assigned_to = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
@@ -250,19 +253,25 @@ export async function retryFailedPackage(id) {
     );
   });
 
-  return getPackageById(id);
+  const pkg = await getPackageById(id);
+  publishPackageStatus(trackingNumber, pkg.status, pkg.updatedAt);
+  return pkg;
 }
 
 export async function returnFailedPackage(id) {
+  let trackingNumber;
   await withTransaction(async (client) => {
-    const { rows } = await client.query("SELECT id, status FROM packages WHERE id = $1 FOR UPDATE", [id]);
+    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status FROM packages WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) throw httpError(404, "Package not found");
     if (rows[0].status !== "FAILED") throw httpError(409, "Only FAILED packages can be returned to the shop");
+    trackingNumber = rows[0].trackingNumber;
 
     await client.query("UPDATE packages SET status = 'RETURNED', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [id]);
   });
 
-  return getPackageById(id);
+  const pkg = await getPackageById(id);
+  publishPackageStatus(trackingNumber, pkg.status, pkg.updatedAt);
+  return pkg;
 }
 
 export async function getPackageHistory(id) {

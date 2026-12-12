@@ -1,5 +1,6 @@
 import pool, { withTransaction } from "../../config/db.js";
 import { httpError } from "../../utils/validation.js";
+import { publishCourierLocation, publishPackageStatus } from "../../realtime.js";
 
 const ACTIVE_STATUSES = ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"];
 
@@ -28,7 +29,7 @@ export async function listCourierPackages(courierId) {
 }
 
 export async function updatePackageStatus(courierId, packageId, input) {
-  return withTransaction(async (client) => {
+  const updated = await withTransaction(async (client) => {
     const { rows } = await client.query(
       "SELECT id, status, assigned_to FROM packages WHERE id = $1 FOR UPDATE",
       [packageId]
@@ -64,6 +65,9 @@ export async function updatePackageStatus(courierId, packageId, input) {
     );
     return updatedRows[0];
   });
+
+  publishPackageStatus(updated.trackingNumber, updated.status, updated.updatedAt);
+  return updated;
 }
 
 export async function updateCourierLocation(courierId, { latitude, longitude }) {
@@ -75,6 +79,21 @@ export async function updateCourierLocation(courierId, { latitude, longitude }) 
     [latitude, longitude, courierId]
   );
   if (!rows[0]) throw httpError(404, "Courier profile not found");
+
+  const { rows: packages } = await pool.query(
+    `SELECT tracking_number AS "trackingNumber" FROM packages
+     WHERE assigned_to = $1 AND status = ANY($2::text[])`,
+    [courierId, ACTIVE_STATUSES]
+  );
+  publishCourierLocation(
+    packages.map((pkg) => pkg.trackingNumber),
+    {
+      latitude: rows[0].latitude,
+      longitude: rows[0].longitude,
+      lastLocationAt: rows[0].lastLocationAt,
+    }
+  );
+
   return rows[0];
 }
 

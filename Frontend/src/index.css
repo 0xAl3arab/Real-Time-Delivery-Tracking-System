@@ -1110,3 +1110,92 @@ tbody tr:last-child td {
     grid-template-columns: 1fr;
   }
 }
+
+.tracking-status-group {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+
+.realtime-live,
+.realtime-offline {
+  font-size: 0.72rem;
+  font-weight: 600;
+}
+
+.realtime-live {
+  color: var(--success-text);
+}
+
+.realtime-offline {
+  color: var(--text-muted);
+}
+
+.tracking-step.reached {
+  color: var(--text-primary);
+}
+
+.tracking-step.reached span {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 0 0 4px rgba(30, 41, 59, 0.08);
+}
+
+.tracking-step.current {
+  transform: scale(1.08);
+  font-weight: 700;
+}
+
+.tracking-step.future {
+  filter: blur(1.1px);
+  opacity: 0.42;
+  user-select: none;
+}
+
+.tracking-exception {
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+  margin: 1rem 0;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--danger-border);
+  border-radius: 8px;
+  background: var(--danger-bg);
+  color: var(--danger-text);
+}
+
+.tracking-live-map {
+  margin-top: 1.25rem;
+}
+
+.tracking-map-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  margin-bottom: 0.65rem;
+}
+
+.tracking-map-header h2 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.tracking-map-header span,
+.tracking-map-coordinates {
+  color: var(--text-muted);
+  font-size: 0.78rem;
+}
+
+.tracking-map-frame {
+  width: 100%;
+  height: 340px;
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+}
+
+.tracking-map-coordinates {
+  margin: 0.5rem 0 0;
+}

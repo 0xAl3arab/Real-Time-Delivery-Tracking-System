@@ -23,12 +23,15 @@ Application de gestion et de suivi des livraisons destinée aux administrateurs,
 - Motif obligatoire pour une livraison échouée.
 - Historique personnel des livraisons et tentatives.
 - Mise à jour périodique de la position GPS.
+- Envoi instantané des statuts et positions via Socket.IO.
 
 ### Suivi public
 
 - Recherche d’un colis par son numéro de suivi `DLV-XXXXXXXX`.
 - Affichage du statut, de la ville, de la boutique et de la dernière mise à jour.
 - Historique public des tentatives sans exposer les données personnelles.
+- étapes précédentes mises en évidence et étapes suivantes avec effet flou.
+- carte live avec la position du livreur mise à jour par WebSocket.
 
 ## Architecture
 
@@ -219,6 +222,17 @@ GET   /api/courier/me/history
 GET /api/tracking/:trackingNumber
 ```
 
+### Temps réel Socket.IO
+
+Événements serveur vers les clients de suivi :
+
+```text
+tracking:subscribe
+tracking:unsubscribe
+tracking:status
+tracking:location
+```
+
 Exemple :
 
 ```text
@@ -256,8 +270,7 @@ Le frontend est compilé avec Vite. Le lint peut actuellement afficher des avert
 
 ## Limitations actuelles
 
-- Le suivi automatique n’utilise pas encore WebSocket ou SSE.
-- Les pages livreur sont actualisées toutes les 30 secondes.
+- Les pages livreur restent actualisées toutes les 30 secondes en complément du GPS.
 - La position GPS est envoyée périodiquement lorsque le navigateur autorise la géolocalisation.
-- Les notifications instantanées administrateur ne sont pas encore implémentées.
-- Le suivi public nécessite le rafraîchissement ou une nouvelle recherche pour afficher les derniers changements.
+- Les notifications instantanées de l’administration nécessitent encore une interface Socket.IO dédiée.
+- La carte publique utilise OpenStreetMap embarqué et peut nécessiter une connexion Internet.
