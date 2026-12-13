@@ -50,11 +50,11 @@ CREATE TABLE IF NOT EXISTS packages (
   lng DOUBLE PRECISION,
   description TEXT,
   weight_kg NUMERIC(8, 2) NOT NULL CHECK (weight_kg > 0),
-  product_price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (product_price >= 0),
+  price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (price >= 0),
   payment_method VARCHAR(20) NOT NULL DEFAULT 'COD' CHECK (payment_method IN ('COD')),
-  amount_to_collect NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (amount_to_collect >= 0),
   status VARCHAR(30) NOT NULL DEFAULT 'RECEIVED',
   assigned_to INTEGER REFERENCES users(id) ON DELETE SET NULL,
+  trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL,
   created_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );

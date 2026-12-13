@@ -8,9 +8,8 @@ const PACKAGE_SELECT = `
   SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
          p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
          p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
-         p.description, p.weight_kg AS "weightKg", p.product_price AS "productPrice",
-         p.payment_method AS "paymentMethod", p.amount_to_collect AS "amountToCollect",
-         p.status, p.assigned_to AS "driverId",
+         p.description, p.weight_kg AS "weightKg", p.price AS "price",
+         p.payment_method AS "paymentMethod", p.status, p.assigned_to AS "driverId",
          p.created_at AS "createdAt", p.updated_at AS "updatedAt",
          s.name AS "shopName", s.phone AS "shopPhone",
          s.address AS "shopAddress", s.is_active AS "shopIsActive"
@@ -43,9 +42,9 @@ export async function createPackage(input) {
         `INSERT INTO packages (
            tracking_number, shop_id, customer_name, customer_phone,
            address, city, lat, lng, description,
-           weight_kg, product_price, payment_method, amount_to_collect, status
+           weight_kg, price, payment_method, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, 'RECEIVED')
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'RECEIVED')
          RETURNING id`,
         [
           trackingNumber,
@@ -132,8 +131,7 @@ const COLUMN_MAP = {
   longitude: "lng",
   description: "description",
   weightKg: "weight_kg",
-  productPrice: "product_price",
-  amountToCollect: "amount_to_collect",
+  price: "price",
 };
 
 export async function updatePackage(id, data) {
@@ -189,8 +187,8 @@ export async function listFailedPackages({ shopId, courierId, city, page, limit 
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
             p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
             p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
-            p.description, p.weight_kg AS "weightKg", p.product_price AS "productPrice",
-            p.payment_method AS "paymentMethod", p.amount_to_collect AS "amountToCollect",
+            p.description, p.weight_kg AS "weightKg", p.price AS "price",
+            p.payment_method AS "paymentMethod", p.price AS "price",
             p.status, p.assigned_to AS "driverId",
             p.created_at AS "createdAt", p.updated_at AS "updatedAt",
             s.name AS "shopName", s.phone AS "shopPhone",

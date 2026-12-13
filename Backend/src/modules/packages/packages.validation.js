@@ -58,9 +58,8 @@ export function validateCreatePackage(body) {
     longitude,
     description,
     weightKg,
-    productPrice,
+    price,
     paymentMethod,
-    amountToCollect,
   } = body || {};
 
   const parsedShopId = parsePositiveInt(shopId);
@@ -99,15 +98,13 @@ export function validateCreatePackage(body) {
     throw badRequest("weightKg must be greater than 0");
   }
 
-  const parsedProductPrice =
-    productPrice === undefined ? 0 : parseNonNegativeNumber(productPrice, "productPrice");
+  const parsedPrice =
+    price === undefined ? 0 : parseNonNegativeNumber(price, "price");
 
   const method = paymentMethod === undefined ? "COD" : String(paymentMethod).trim().toUpperCase();
   if (method !== "COD") {
     throw badRequest("Only COD paymentMethod is supported in v1");
   }
-
-  const parsedAmountToCollect = parseNonNegativeNumber(amountToCollect, "amountToCollect");
 
   return {
     shopId: parsedShopId,
@@ -119,9 +116,8 @@ export function validateCreatePackage(body) {
     longitude: parsedLng ?? null,
     description: typeof description === "string" && description.trim() ? description.trim() : null,
     weightKg: parsedWeight,
-    productPrice: parsedProductPrice,
+    price: parsedPrice,
     paymentMethod: "COD",
-    amountToCollect: parsedAmountToCollect,
   };
 }
 
@@ -242,8 +238,7 @@ export function validateUpdatePackage(body) {
     longitude,
     description,
     weightKg,
-    productPrice,
-    amountToCollect,
+    price,
   } = body || {};
 
   const data = {};
@@ -305,12 +300,8 @@ export function validateUpdatePackage(body) {
     data.weightKg = parsedWeight;
   }
 
-  if (productPrice !== undefined) {
-    data.productPrice = parseNonNegativeNumber(productPrice, "productPrice");
-  }
-
-  if (amountToCollect !== undefined) {
-    data.amountToCollect = parseNonNegativeNumber(amountToCollect, "amountToCollect");
+  if (price !== undefined) {
+    data.price = parseNonNegativeNumber(price, "price");
   }
 
   if (Object.keys(data).length === 0) {

@@ -6,7 +6,7 @@ const SELECT_SQL = `
   SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
          p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
          p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
-         p.weight_kg AS "weightKg", p.amount_to_collect AS "amountToCollect",
+         p.weight_kg AS "weightKg", p.price AS "price",
          p.status, p.assigned_to AS "driverId",
          p.created_at AS "createdAt", p.updated_at AS "updatedAt",
          s.name AS "shopName"

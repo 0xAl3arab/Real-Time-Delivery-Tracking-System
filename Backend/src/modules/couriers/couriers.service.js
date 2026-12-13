@@ -106,14 +106,26 @@ export async function updateCourierStatus(id, isActive) {
   await findCourierOrThrow(id);
 
   if (!isActive) {
-    const { rows } = await pool.query(
+    // Check for active packages
+    const { rows: pkgRows } = await pool.query(
       `SELECT COUNT(*)::int AS count FROM packages WHERE assigned_to = $1 AND status = ANY($2::text[])`,
       [id, ACTIVE_STATUSES]
     );
-    if (rows[0].count > 0) {
+    if (pkgRows[0].count > 0) {
       throw httpError(
         409,
-        `Cannot deactivate courier with ${rows[0].count} active package(s) in ASSIGNED, PICKED_UP, or IN_TRANSIT`
+        `Cannot deactivate courier with ${pkgRows[0].count} active package(s) in ASSIGNED, PICKED_UP, or IN_TRANSIT`
+      );
+    }
+    // Check for active trip
+    const { rows: tripRows } = await pool.query(
+      `SELECT COUNT(*)::int AS count FROM trips WHERE courier_id = $1 AND status = 'ACTIVE'`,
+      [id]
+    );
+    if (tripRows[0].count > 0) {
+      throw httpError(
+        409,
+        `Cannot deactivate courier with an active trip`
       );
     }
   }
@@ -170,7 +182,7 @@ export async function getCourierActivePackages(id) {
   const { rows } = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city,
-            p.weight_kg AS "weightKg", p.amount_to_collect AS "amountToCollect",
+            p.weight_kg AS "weightKg", p.price AS "price",
             p.status, p.updated_at AS "updatedAt",
             s.id AS "shopId", s.name AS "shopName"
      FROM packages p

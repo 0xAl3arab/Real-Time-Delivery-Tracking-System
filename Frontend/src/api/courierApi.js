@@ -7,7 +7,7 @@ export function getMyPackages() {
 export function updatePackageStatus(packageId, status, failureReason) {
   return apiRequest(`/courier/packages/${packageId}/status`, {
     method: 'PATCH',
-    body: JSON.stringify({ status, failureReason }),
+    body: JSON.stringify({ status, failureReason: failureReason || null }),
   });
 }
 
