@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { trackPackage } from '../api/courierApi';
 import BrandMark from '../components/BrandMark';
+import TrackingRouteMap from '../components/TrackingRouteMap';
 import { trackingSocket } from '../realtime';
 
 const STEPS = ['RECEIVED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
@@ -80,20 +81,6 @@ export default function TrackingPage() {
       setLoading(false);
     }
   }
-
-  function buildMapUrl() {
-    const courier = liveLocation;
-    const destination = packageInfo?.destination;
-    const latitude = courier?.latitude ?? destination?.latitude;
-    const longitude = courier?.longitude ?? destination?.longitude;
-    if (!latitude || !longitude) return null;
-
-    const delta = 0.015;
-    const bbox = `${longitude - delta},${latitude - delta},${longitude + delta},${latitude + delta}`;
-    return `https://www.openstreetmap.org/export/embed.html?bbox=${encodeURIComponent(bbox)}&layer=mapnik&marker=${latitude},${longitude}`;
-  }
-
-  const mapUrl = packageInfo ? buildMapUrl() : null;
 
   return (
     <main className="tracking-shell">
@@ -180,12 +167,11 @@ export default function TrackingPage() {
                   <span>Updated {new Date(liveLocation.lastLocationAt).toLocaleTimeString()}</span>
                 )}
               </div>
-              {mapUrl ? (
+              {packageInfo.destination ? (
                 <>
-                  <iframe
-                    title={`Live map for ${packageInfo.trackingNumber}`}
-                    src={mapUrl}
-                    className="tracking-map-frame"
+                  <TrackingRouteMap
+                    destination={packageInfo.destination}
+                    courierLocation={liveLocation}
                   />
                   {liveLocation ? (
                     <p className="tracking-map-coordinates">
