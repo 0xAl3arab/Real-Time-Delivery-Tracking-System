@@ -16,7 +16,7 @@ const SELECT_SQL = `
 
 function formatPkg(row) {
   const { shopName, ...pkg } = row;
-  return { ...pkg, shop: { id: pkg.shopId, name: shopName } };
+  return { ...pkg, amountToCollect: pkg.price, shop: { id: pkg.shopId, name: shopName } };
 }
 
 async function ensureActiveCourier(client, courierId) {

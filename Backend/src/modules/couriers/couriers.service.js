@@ -194,6 +194,7 @@ export async function getCourierActivePackages(id) {
 
   return rows.map(({ shopId, shopName, ...pkg }) => ({
     ...pkg,
+    amountToCollect: pkg.price,
     shop: { id: shopId, name: shopName },
   }));
 }

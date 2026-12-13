@@ -67,6 +67,7 @@ export async function getDeliveryHistory(filters) {
     address: row.address,
     city: row.city,
     price: row.price,
+    amountToCollect: row.price,
     status: row.status,
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
@@ -254,7 +255,7 @@ export async function exportDeliveryHistoryCsv(filters) {
       p.customerName,
       p.customerPhone,
       p.city,
-      Number(p.amountToCollect).toFixed(2),
+      Number(p.price).toFixed(2),
       p.status,
       new Date(p.updatedAt).toISOString(),
     ])

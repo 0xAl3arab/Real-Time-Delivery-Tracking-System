@@ -30,7 +30,7 @@ export async function listCourierPackages(courierId) {
 export async function updatePackageStatus(courierId, packageId, input) {
   const updated = await withTransaction(async (client) => {
     const { rows } = await client.query(
-      "SELECT id, status, assigned_to FROM packages WHERE id = $1 FOR UPDATE",
+      "SELECT id, status, assigned_to, trip_id FROM packages WHERE id = $1 FOR UPDATE",
       [packageId]
     );
     const pkg = rows[0];
@@ -53,6 +53,21 @@ export async function updatePackageStatus(courierId, packageId, input) {
          VALUES ($1, $2, $3, $4)`,
         [packageId, courierId, input.status, input.failureReason]
       );
+
+      if (pkg.trip_id) {
+        const { rows: remaining } = await client.query(
+          `SELECT id FROM packages WHERE trip_id = $1 AND status = 'IN_TRANSIT'`,
+          [pkg.trip_id]
+        );
+        if (remaining.length === 0) {
+          await client.query(
+            `UPDATE trips
+             SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP
+             WHERE id = $1 AND status = 'ACTIVE'`,
+            [pkg.trip_id]
+          );
+        }
+      }
     }
 
     const { rows: updatedRows } = await client.query(
@@ -70,15 +85,6 @@ export async function updatePackageStatus(courierId, packageId, input) {
 }
 
 export async function updateCourierLocation(courierId, { latitude, longitude }) {
-  // Check courier has an ACTIVE trip before allowing location update
-  const { rows: activeTrip } = await pool.query(
-    `SELECT id, status FROM trips WHERE courier_id = $1 AND status = 'ACTIVE'`,
-    [courierId]
-  );
-  if (!activeTrip[0]) {
-    throw httpError(409, "Cannot update location: no active trip");
-  }
-
   const { rows } = await pool.query(
     `UPDATE delivery_profiles
      SET latitude = $1, longitude = $2, last_location_at = CURRENT_TIMESTAMP, updated_at = CURRENT_TIMESTAMP
@@ -137,66 +143,51 @@ export async function getPackageByTrackingNumberOrId(courierId, packageId) {
 }
 
 export async function startCourierTrip(courierId) {
-  // Check if courier already has an ACTIVE trip
-  const { rows: existingTrip } = await pool.query(
-    `SELECT id, status FROM trips WHERE courier_id = $1 AND status = 'ACTIVE'`,
-    [courierId]
-  );
-  if (existingTrip[0]) {
-    return { error: "You already have an active trip. Finish it before starting a new one." };
-  }
-
-  // Get all PICKED_UP packages assigned to this courier
-  const { rows: pickedPackages } = await pool.query(
-    `SELECT id, tracking_number AS "trackingNumber", status FROM packages
-     WHERE assigned_to = $1 AND status = 'PICKED_UP'`,
-    [courierId]
-  );
-
-  if (pickedPackages.length === 0) {
-    return { error: "No PICKED_UP packages to start a trip. Assign packages first." };
-  }
-
-  // Start a transaction to create the trip and update packages
-  const { rows } = await withTransaction(async (client) => {
-    // Create the trip
-    const tripResult = await client.query(
-      `INSERT INTO trips (courier_id, status, started_at)
-       VALUES ($1, 'ACTIVE', CURRENT_TIMESTAMP)
-       RETURNING id, status, started_at`,
+  const result = await withTransaction(async (client) => {
+    const { rows: existingTrip } = await client.query(
+      `SELECT id FROM trips WHERE courier_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
       [courierId]
     );
-
-    const tripId = tripResult.rows[0].id;
-
-    // Link all PICKED_UP packages to the trip and change status to IN_TRANSIT
-    if (pickedPackages.length > 0) {
-      await client.query(
-        `UPDATE packages SET status = 'IN_TRANSIT', trip_id = $1, updated_at = CURRENT_TIMESTAMP
-         WHERE id = ANY($2::int[])`,
-        [tripId, pickedPackages.map((p) => p.id)]
-      );
+    if (existingTrip[0]) {
+      throw httpError(409, "You already have an active trip. Finish it before starting a new one.");
     }
 
-    // Return the trip and updated packages
-    const { rows: trip } = await client.query(
-      `SELECT id, status, started_at AS "startedAt" FROM trips WHERE id = $1`,
-      [tripId]
+    const { rows: pickedPackages } = await client.query(
+      `SELECT id FROM packages
+       WHERE assigned_to = $1 AND status = 'PICKED_UP'
+       FOR UPDATE`,
+      [courierId]
     );
+    if (pickedPackages.length === 0) {
+      throw httpError(409, "No picked-up packages to start a trip.");
+    }
+
+    const tripResult = await client.query(
+      `INSERT INTO trips (courier_id, status)
+       VALUES ($1, 'ACTIVE')
+       RETURNING id, status, started_at AS "startedAt", ended_at AS "endedAt"`,
+      [courierId]
+    );
+    const trip = tripResult.rows[0];
 
     const { rows: updatedPackages } = await client.query(
-      `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
-              p.customer_phone AS "customerPhone", p.address, p.city, p.status,
-              p.price AS "price", p.payment_method AS "paymentMethod"
-       FROM packages p WHERE p.assigned_to = $1 AND p.status = 'IN_TRANSIT'`,
-      [courierId]
+      `UPDATE packages
+       SET status = 'IN_TRANSIT', trip_id = $1, updated_at = CURRENT_TIMESTAMP
+       WHERE id = ANY($2::int[])
+       RETURNING id, tracking_number AS "trackingNumber", customer_name AS "customerName",
+                 customer_phone AS "customerPhone", address, city, status,
+                 price AS "price", payment_method AS "paymentMethod",
+                 updated_at AS "updatedAt"`,
+      [trip.id, pickedPackages.map((pkg) => pkg.id)]
     );
 
     return { trip, packages: updatedPackages };
   });
 
-  publishPackageStatus(rows[0]?.trackingNumber, rows[0]?.status, rows[0]?.updatedAt);
-  return { trip: rows.trip, packets: rows.packages };
+  for (const pkg of result.packages) {
+    publishPackageStatus(pkg.trackingNumber, pkg.status, pkg.updatedAt);
+  }
+  return result;
 }
 
 export async function getCourierActiveTrip(courierId) {
@@ -224,70 +215,73 @@ export async function getCourierActiveTrip(courierId) {
 }
 
 export async function endCourierTrip(courierId) {
-  // Check for IN_TRANSIT packages - cannot end trip while packages are still in transit
-  const { rows: transitPackages } = await pool.query(
-    `SELECT id, tracking_number AS "trackingNumber", status FROM packages
-     WHERE courier_id = $1 AND status = 'IN_TRANSIT'`,
-    [courierId]
-  );
-  if (transitPackages.length > 0) {
-    return { error: "Cannot end trip: there are still IN_TRANSIT packages. Deliver or fail them first." };
-  }
-
-  const { rows } = await withTransaction(async (client) => {
-    // End the trip
-    await client.query(
-      `UPDATE trips SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP WHERE courier_id = $1 AND status = 'ACTIVE'`,
+  const trip = await withTransaction(async (client) => {
+    const { rows: active } = await client.query(
+      `SELECT id FROM trips WHERE courier_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
       [courierId]
     );
+    if (!active[0]) throw httpError(409, "No active trip");
 
-    // Get the ended trip
-    const { rows: trip } = await client.query(
-      `SELECT id, status, started_at AS "startedAt", ended_at AS "endedAt" FROM trips WHERE courier_id = $1`,
-      [courierId]
+    const { rows: transitPackages } = await client.query(
+      `SELECT id FROM packages WHERE trip_id = $1 AND status = 'IN_TRANSIT'`,
+      [active[0].id]
     );
+    if (transitPackages.length > 0) {
+      throw httpError(
+        409,
+        "Cannot end trip: there are still packages in transit. Deliver or fail them first."
+      );
+    }
 
-    // Set all IN_TRANSIT packages (that aren't linked to another trip) to DELIVERED
-    // Actually, let's just check if there are any packages that should be auto-delivered
-    // According to rules: "A trip ends automatically when its last IN_TRANSIT package is delivered or failed."
-    // Since we already checked there are no IN_TRANSIT packages, we can just return the trip
-
-    return { trip };
+    const { rows } = await client.query(
+      `UPDATE trips
+       SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP
+       WHERE id = $1
+       RETURNING id, status, started_at AS "startedAt", ended_at AS "endedAt"`,
+      [active[0].id]
+    );
+    return rows[0];
   });
 
-  return { trip: rows.trip };
+  return { trip };
+}
+
+async function findAssignedPackageId(courierId, trackingNumber) {
+  const normalized = String(trackingNumber || "").trim();
+  const { rows } = await pool.query(
+    `SELECT id FROM packages WHERE tracking_number = $1 AND assigned_to = $2`,
+    [normalized, courierId]
+  );
+  if (!rows[0]) throw httpError(404, "Package not found or not assigned to you");
+  return rows[0].id;
+}
+
+async function latestDeliveryAttempt(packageId) {
+  const { rows } = await pool.query(
+    `SELECT id, result, failure_reason AS "failureReason", attempted_at AS "attemptedAt"
+     FROM delivery_attempts
+     WHERE package_id = $1
+     ORDER BY attempted_at DESC
+     LIMIT 1`,
+    [packageId]
+  );
+  return rows[0] || null;
 }
 
 export async function confirmDelivered(courierId, trackingNumber) {
-  // Update package status to DELIVERED
-  const pkg = await updatePackageStatus(courierId, trackingNumber, { status: "DELIVERED", failureReason: null });
-  if (!pkg) {
-    return { error: "Package not found or not assigned to you" };
-  }
-
-  // According to rules: "A trip ends automatically when its last IN_TRANSIT package is delivered or failed."
-  // We should check if the trip should end now
-  // For now, just return the updated package
-
-  return { package: pkg, deliveryAttempt: {
-    id: 0, // Would be created by the updatePackageStatus transaction
-    result: "DELIVERED",
+  const packageId = await findAssignedPackageId(courierId, trackingNumber);
+  const pkg = await updatePackageStatus(courierId, packageId, {
+    status: "DELIVERED",
     failureReason: null,
-    attemptedAt: new Date().toISOString()
-  } };
+  });
+  return { package: pkg, deliveryAttempt: await latestDeliveryAttempt(packageId) };
 }
 
 export async function reportFailed(courierId, trackingNumber, reason) {
-  // Update package status to FAILED
-  const pkg = await updatePackageStatus(courierId, trackingNumber, { status: "FAILED", failureReason: reason });
-  if (!pkg) {
-    return { error: "Package not found or not assigned to you" };
-  }
-
-  return { package: pkg, deliveryAttempt: {
-    id: 0, // Would be created by the updatePackageStatus transaction
-    result: "FAILED",
+  const packageId = await findAssignedPackageId(courierId, trackingNumber);
+  const pkg = await updatePackageStatus(courierId, packageId, {
+    status: "FAILED",
     failureReason: reason,
-    attemptedAt: new Date().toISOString()
-  } };
+  });
+  return { package: pkg, deliveryAttempt: await latestDeliveryAttempt(packageId) };
 }

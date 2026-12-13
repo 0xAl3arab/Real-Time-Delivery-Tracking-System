@@ -38,25 +38,16 @@ export async function listMyHistory(req, res) {
 
 export async function startTrip(req, res) {
   const result = await service.startCourierTrip(req.user.id);
-  if (result.error) {
-    return res.status(409).json({ error: result.error });
-  }
-  res.json({ trip: result.trip, packages: result.packets });
+  res.json({ trip: result.trip, packages: result.packages });
 }
 
 export async function getMyTrip(req, res) {
   const trip = await service.getCourierActiveTrip(req.user.id);
-  if (!trip) {
-    return res.status(404).json({ error: "No active trip found" });
-  }
-  res.json({ trip });
+  res.json({ trip: trip || null });
 }
 
 export async function endTrip(req, res) {
   const result = await service.endCourierTrip(req.user.id);
-  if (result.error) {
-    return res.status(409).json({ error: result.error });
-  }
   res.json({ trip: result.trip });
 }
 
@@ -66,9 +57,6 @@ export async function confirmDelivered(req, res) {
     return res.status(400).json({ error: "trackingNumber is required" });
   }
   const result = await service.confirmDelivered(req.user.id, trackingNumber);
-  if (result.error) {
-    return res.status(409).json({ error: result.error });
-  }
   res.json({ package: result.package, deliveryAttempt: result.deliveryAttempt });
 }
 
@@ -85,8 +73,5 @@ export async function reportFailed(req, res) {
     return res.status(400).json({ error: `Invalid reason. Allowed: ${allowedReasons.join(", ")}` });
   }
   const result = await service.reportFailed(req.user.id, trackingNumber, reason);
-  if (result.error) {
-    return res.status(409).json({ error: result.error });
-  }
   res.json({ package: result.package, deliveryAttempt: result.deliveryAttempt });
 }

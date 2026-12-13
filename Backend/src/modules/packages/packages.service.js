@@ -21,6 +21,8 @@ function formatPkg(row) {
   const { shopName, shopPhone, shopAddress, shopIsActive, ...pkg } = row;
   return {
     ...pkg,
+    amountToCollect: pkg.price,
+    productPrice: pkg.price,
     shop: {
       id: pkg.shopId,
       name: shopName,
@@ -57,9 +59,8 @@ export async function createPackage(input) {
           input.longitude,
           input.description,
           input.weightKg,
-          input.productPrice,
+          input.price,
           input.paymentMethod,
-          input.amountToCollect,
         ]
       );
       return getPackageById(rows[0].id);

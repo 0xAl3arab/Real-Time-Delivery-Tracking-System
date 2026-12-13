@@ -59,6 +59,8 @@ export function validateCreatePackage(body) {
     description,
     weightKg,
     price,
+    amountToCollect,
+    productPrice,
     paymentMethod,
   } = body || {};
 
@@ -98,8 +100,9 @@ export function validateCreatePackage(body) {
     throw badRequest("weightKg must be greater than 0");
   }
 
+  const collected = amountToCollect ?? price ?? productPrice;
   const parsedPrice =
-    price === undefined ? 0 : parseNonNegativeNumber(price, "price");
+    collected === undefined ? 0 : parseNonNegativeNumber(collected, "amountToCollect");
 
   const method = paymentMethod === undefined ? "COD" : String(paymentMethod).trim().toUpperCase();
   if (method !== "COD") {
@@ -239,6 +242,8 @@ export function validateUpdatePackage(body) {
     description,
     weightKg,
     price,
+    amountToCollect,
+    productPrice,
   } = body || {};
 
   const data = {};
@@ -300,8 +305,9 @@ export function validateUpdatePackage(body) {
     data.weightKg = parsedWeight;
   }
 
-  if (price !== undefined) {
-    data.price = parseNonNegativeNumber(price, "price");
+  const collected = amountToCollect ?? price ?? productPrice;
+  if (collected !== undefined) {
+    data.price = parseNonNegativeNumber(collected, "amountToCollect");
   }
 
   if (Object.keys(data).length === 0) {

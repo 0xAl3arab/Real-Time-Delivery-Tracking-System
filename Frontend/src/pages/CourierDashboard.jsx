@@ -137,7 +137,7 @@ export default function CourierDashboard() {
                     <h3>{pkg.customerName}</h3>
                     <p>{pkg.address}, {pkg.city}</p>
                     <div className="courier-package-meta">
-                      <span>COD: <strong>{Number(pkg.amountToCollect).toFixed(2)}</strong></span>
+                      <span>COD: <strong>{Number(pkg.price ?? pkg.amountToCollect ?? 0).toFixed(2)}</strong></span>
                       <a href={`tel:${pkg.customerPhone}`}>{pkg.customerPhone}</a>
                     </div>
                     {pkg.shopName && <p className="courier-shop">From {pkg.shopName}</p>}
