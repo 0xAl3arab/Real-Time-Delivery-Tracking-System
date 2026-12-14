@@ -6,7 +6,7 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "abdelali": "echo \"Hello Abdelali\"",
     "start": "node src/server.js",
-    "dev": "nodemon src/server.js",
+    "dev": "nodemon --watch src --ext js,mjs,cjs,json --ignore src/db/schema.sql src/server.js",
     "seed:admin": "node src/scripts/createAdmin.js",
     "init:db": "node init_db.js"
   },

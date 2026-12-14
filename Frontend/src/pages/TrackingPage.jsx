@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { trackPackage } from '../api/courierApi';
 import BrandMark from '../components/BrandMark';
 import TrackingRouteMap from '../components/TrackingRouteMap';
@@ -7,12 +8,28 @@ import { trackingSocket } from '../realtime';
 const STEPS = ['RECEIVED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
 export default function TrackingPage() {
+  const [searchParams] = useSearchParams();
   const [trackingNumber, setTrackingNumber] = useState('');
   const [packageInfo, setPackageInfo] = useState(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
   const [liveLocation, setLiveLocation] = useState(null);
   const [socketConnected, setSocketConnected] = useState(trackingSocket.connected);
+
+  useEffect(() => {
+    const sharedTrackingNumber = searchParams.get('trackingNumber');
+    if (!sharedTrackingNumber) return;
+    setTrackingNumber(sharedTrackingNumber);
+    trackPackage(sharedTrackingNumber)
+      .then((data) => {
+        setLiveLocation(data.package.courierLocation
+          || (data.package.lastCourierLocation
+            ? { ...data.package.lastCourierLocation, isLive: false }
+            : null));
+        setPackageInfo(data.package);
+      })
+      .catch((err) => setError(err.message));
+  }, [searchParams]);
 
   useEffect(() => {
     function onConnect() {
@@ -32,6 +49,8 @@ export default function TrackingPage() {
   useEffect(() => {
     if (!packageInfo?.trackingNumber) return undefined;
 
+    setLiveLocation(packageInfo.courierLocation || null);
+
     function onStatus(update) {
       setPackageInfo((current) => current?.trackingNumber === update.trackingNumber
         ? { ...current, status: update.status, updatedAt: update.updatedAt }
@@ -44,6 +63,7 @@ export default function TrackingPage() {
         latitude: update.latitude,
         longitude: update.longitude,
         lastLocationAt: update.lastLocationAt,
+        isLive: true,
       });
     }
 
@@ -51,7 +71,10 @@ export default function TrackingPage() {
       'tracking:subscribe',
       { trackingNumber: packageInfo.trackingNumber },
       (response) => {
-        if (response?.ok && response.location) setLiveLocation(response.location);
+        if (response?.ok) {
+          setLiveLocation(response.location
+            || (response.lastLocation ? { ...response.lastLocation, isLive: false } : null));
+        }
         if (response && !response.ok) setError(response.error);
       }
     );
@@ -74,7 +97,10 @@ export default function TrackingPage() {
     setPackageInfo(null);
     try {
       const data = await trackPackage(trackingNumber);
-      setLiveLocation(data.package.courierLocation || null);
+      setLiveLocation(data.package.courierLocation
+        || (data.package.lastCourierLocation
+          ? { ...data.package.lastCourierLocation, isLive: false }
+          : null));
       setPackageInfo(data.package);
     } catch (err) {
       setError(err.message);
@@ -168,15 +194,23 @@ export default function TrackingPage() {
                   <span>Updated {new Date(liveLocation.lastLocationAt).toLocaleTimeString()}</span>
                 )}
               </div>
-              {packageInfo.destination ? (
+              {packageInfo.destination || liveLocation ? (
                 <>
                   <TrackingRouteMap
                     destination={packageInfo.destination}
                     courierLocation={liveLocation}
                   />
+                  {!packageInfo.destination && (
+                    <p className="tracking-map-coordinates">
+                      Destination coordinates are missing; showing the courier’s last known position only.
+                    </p>
+                  )}
                   {liveLocation ? (
                     <p className="tracking-map-coordinates">
-                      Courier position: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
+                      Courier position: {Number(liveLocation.latitude).toFixed(5)}, {Number(liveLocation.longitude).toFixed(5)}
+                      {liveLocation.isLive === false || packageInfo.status !== 'IN_TRANSIT'
+                        ? ' · Last known location'
+                        : ' · Live'}
                     </p>
                   ) : (
                     <p className="tracking-map-coordinates">

@@ -20,6 +20,10 @@ export function updatePackage(id, payload) {
   return apiRequest(`/packages/${id}`, { method: 'PATCH', body: JSON.stringify(payload) });
 }
 
+export function updatePackageCoordinates(id, payload) {
+  return apiRequest(`/packages/${id}/coordinates`, { method: 'PATCH', body: JSON.stringify(payload) });
+}
+
 export function deletePackage(id) {
   return apiRequest(`/packages/${id}`, { method: 'DELETE' });
 }

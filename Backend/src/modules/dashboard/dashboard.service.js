@@ -42,7 +42,7 @@ export async function getDeliveryHistory(filters) {
   const listRes = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city,
-            p.price AS "price", p.status,
+            p.amount_to_collect AS "price", p.status,
             p.created_at AS "createdAt", p.updated_at AS "updatedAt",
             s.id AS "shopId", s.name AS "shopName",
             u.id AS "courierId", u.name AS "courierName",
@@ -102,8 +102,8 @@ export async function getStatistics({ startDate, endDate }) {
 
   const statusRes = await pool.query("SELECT status, COUNT(*)::int AS count FROM packages GROUP BY status");
   const todayRes = await pool.query(
-    `SELECT status, COUNT(*)::int AS count FROM packages
-     WHERE status IN ('DELIVERED', 'FAILED') AND updated_at >= $1 AND updated_at <= $2
+  `SELECT p.status, COUNT(*)::int AS count FROM packages p
+   WHERE p.status IN ('DELIVERED', 'FAILED') AND p.updated_at >= $1 AND p.updated_at <= $2
      GROUP BY status`,
     [startOfToday, endOfToday]
   );
@@ -118,11 +118,17 @@ export async function getStatistics({ startDate, endDate }) {
             COUNT(*) FILTER (WHERE p.status = 'DELIVERED')::int AS "deliveredCount",
             COUNT(*) FILTER (WHERE p.status = 'FAILED')::int AS "failedCount",
             COUNT(*)::int AS "totalCount",
-            COALESCE(SUM(p.price) FILTER (WHERE p.status = 'DELIVERED'), 0)::float AS "cashCollected"
+            COALESCE(SUM(p.amount_to_collect) FILTER (WHERE p.status = 'DELIVERED' AND p.payment_method = 'COD'), 0)::float AS "cashCollected"
      FROM packages p
      JOIN users u ON u.id = p.assigned_to
      WHERE p.assigned_to IS NOT NULL AND p.status IN ('DELIVERED', 'FAILED')${rangeSql}
      GROUP BY p.assigned_to, u.name, u.email`,
+    rangeValues
+  );
+  const cashTotalRes = await pool.query(
+    `SELECT COALESCE(SUM(p.amount_to_collect), 0)::float AS total
+     FROM packages p
+     WHERE p.status = 'DELIVERED' AND p.payment_method = 'COD'${rangeSql}`,
     rangeValues
   );
 
@@ -158,11 +164,10 @@ export async function getStatistics({ startDate, endDate }) {
   const totalOutcomes = rangeDelivered + rangeFailed;
   const successRatePercent = totalOutcomes > 0 ? Number(((rangeDelivered / totalOutcomes) * 100).toFixed(2)) : 0;
 
-  let totalCashCollected = 0;
+  let totalCashCollected = Number(Number(cashTotalRes.rows[0]?.total || 0).toFixed(2));
   const deliveriesPerCourier = courierRes.rows.map((row) => {
-    const cash = Number(Number(row.cashCollected || 0).toFixed(2));
-    totalCashCollected += cash;
-    return { ...row, cashCollected: cash };
+    const cod = Number(Number(row.cashCollected || 0).toFixed(2));
+    return { ...row, cashCollected: cod };
   });
 
   return {
@@ -203,7 +208,7 @@ export async function getCashSummary({ startDate, endDate, courierId }) {
   const { rows } = await pool.query(
     `SELECT p.assigned_to AS "courierId", u.name, u.email, u.phone,
             COUNT(*)::int AS "deliveredCount",
-            COALESCE(SUM(p.price), 0)::float AS "cashCollected"
+            COALESCE(SUM(p.amount_to_collect), 0)::float AS "cashCollected"
      FROM packages p
      JOIN users u ON u.id = p.assigned_to
      WHERE ${conditions.join(" AND ")}
@@ -237,7 +242,7 @@ export async function exportDeliveryHistoryCsv(filters) {
   const { rows } = await pool.query(
     `SELECT p.tracking_number AS "trackingNumber", s.name AS "shopName", u.name AS "courierName",
             p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
-            p.city, p.price AS "price", p.status, p.updated_at AS "updatedAt"
+            p.city, p.amount_to_collect AS "price", p.status, p.updated_at AS "updatedAt"
      FROM packages p
      JOIN shops s ON s.id = p.shop_id
      LEFT JOIN users u ON u.id = p.assigned_to
@@ -278,8 +283,8 @@ export async function getShopSettlements({ startDate, endDate }) {
   const { rows } = await pool.query(
     `SELECT p.shop_id AS "shopId", s.name AS "shopName", s.phone AS "shopPhone",
             COUNT(*)::int AS "deliveredCount",
-            COALESCE(SUM(p.price), 0)::float AS "totalProductPrice",
-            COALESCE(SUM(p.price) FILTER (WHERE p.payment_method = 'COD'), 0)::float AS "totalCodCollected"
+            COALESCE(SUM(p.product_price), 0)::float AS "totalProductPrice",
+            COALESCE(SUM(p.amount_to_collect) FILTER (WHERE p.payment_method = 'COD'), 0)::float AS "totalCodCollected"
      FROM packages p
      JOIN shops s ON s.id = p.shop_id
      WHERE ${conditions.join(" AND ")}

@@ -71,6 +71,26 @@ CREATE TABLE IF NOT EXISTS packages (
   updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
 
+-- Existing databases may have been created before package pricing was added.
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (price >= 0);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS product_price NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (product_price >= 0);
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS amount_to_collect NUMERIC(10, 2) NOT NULL DEFAULT 0 CHECK (amount_to_collect >= 0);
+CREATE TABLE IF NOT EXISTS app_schema_migrations (
+  version VARCHAR(100) PRIMARY KEY,
+  applied_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP
+);
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM app_schema_migrations WHERE version = '20261214_package_amount_columns'
+  ) THEN
+    UPDATE packages
+    SET product_price = price, amount_to_collect = price
+    WHERE price > 0 AND product_price = 0 AND amount_to_collect = 0;
+    UPDATE packages SET price = amount_to_collect WHERE amount_to_collect > 0 AND price = 0;
+    INSERT INTO app_schema_migrations (version) VALUES ('20261214_package_amount_columns');
+  END IF;
+END $$;
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL;
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS stop_order INTEGER;
 

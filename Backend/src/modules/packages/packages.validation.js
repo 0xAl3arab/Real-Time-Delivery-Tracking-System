@@ -40,6 +40,15 @@ export function validatePackageId(rawId) {
   return id;
 }
 
+export function validatePackageCoordinates(body) {
+  const latitude = parseCoordinate(body?.latitude, -90, 90, "latitude");
+  const longitude = parseCoordinate(body?.longitude, -180, 180, "longitude");
+  if (latitude === undefined || longitude === undefined || latitude === null || longitude === null) {
+    throw badRequest("Both latitude and longitude are required");
+  }
+  return { latitude, longitude };
+}
+
 export function validateTrackingNumber(rawTracking) {
   if (typeof rawTracking !== "string" || !rawTracking.trim()) {
     throw badRequest("Tracking number is required");
@@ -84,6 +93,9 @@ export function validateCreatePackage(body) {
 
   const parsedLat = parseCoordinate(latitude, -90, 90, "latitude");
   const parsedLng = parseCoordinate(longitude, -180, 180, "longitude");
+  if ((parsedLat === null) !== (parsedLng === null)) {
+    throw badRequest("Provide both latitude and longitude, or leave both empty");
+  }
 
   if (description !== undefined && description !== null && typeof description !== "string") {
     throw badRequest("description must be a string");
@@ -100,7 +112,10 @@ export function validateCreatePackage(body) {
     throw badRequest("weightKg must be greater than 0");
   }
 
-  const collected = amountToCollect ?? price ?? productPrice;
+  const parsedProductPrice = productPrice === undefined
+    ? 0
+    : parseNonNegativeNumber(productPrice, "productPrice");
+  const collected = amountToCollect ?? price ?? 0;
   const parsedPrice =
     collected === undefined ? 0 : parseNonNegativeNumber(collected, "amountToCollect");
 
@@ -120,6 +135,8 @@ export function validateCreatePackage(body) {
     description: typeof description === "string" && description.trim() ? description.trim() : null,
     weightKg: parsedWeight,
     price: parsedPrice,
+    productPrice: parsedProductPrice,
+    amountToCollect: parsedPrice,
     paymentMethod: "COD",
   };
 }
@@ -305,9 +322,14 @@ export function validateUpdatePackage(body) {
     data.weightKg = parsedWeight;
   }
 
-  const collected = amountToCollect ?? price ?? productPrice;
+  if (productPrice !== undefined) {
+    data.productPrice = parseNonNegativeNumber(productPrice, "productPrice");
+  }
+
+  const collected = amountToCollect ?? price;
   if (collected !== undefined) {
     data.price = parseNonNegativeNumber(collected, "amountToCollect");
+    data.amountToCollect = data.price;
   }
 
   if (Object.keys(data).length === 0) {

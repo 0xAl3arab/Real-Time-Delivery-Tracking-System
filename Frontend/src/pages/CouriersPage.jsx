@@ -56,7 +56,7 @@ export default function CouriersPage() {
   });
 
   const availableLocationCouriers = couriers.filter(
-    (c) => c.locationStatus === 'AVAILABLE'
+    (c) => c.locationStatus === 'AVAILABLE' || c.locationStatus === 'STALE'
   );
 
   async function handleCreate(e) {

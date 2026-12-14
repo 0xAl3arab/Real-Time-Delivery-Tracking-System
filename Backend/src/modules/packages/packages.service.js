@@ -8,7 +8,8 @@ const PACKAGE_SELECT = `
   SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
          p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
          p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
-         p.description, p.weight_kg AS "weightKg", p.price AS "price",
+         p.description, p.weight_kg AS "weightKg", p.amount_to_collect AS "price",
+         p.product_price AS "productPrice", p.amount_to_collect AS "amountToCollect",
          p.payment_method AS "paymentMethod", p.status, p.assigned_to AS "driverId",
          p.created_at AS "createdAt", p.updated_at AS "updatedAt",
          s.name AS "shopName", s.phone AS "shopPhone",
@@ -21,8 +22,8 @@ function formatPkg(row) {
   const { shopName, shopPhone, shopAddress, shopIsActive, ...pkg } = row;
   return {
     ...pkg,
-    amountToCollect: pkg.price,
-    productPrice: pkg.price,
+    amountToCollect: pkg.amountToCollect ?? pkg.price,
+    productPrice: pkg.productPrice ?? pkg.price,
     shop: {
       id: pkg.shopId,
       name: shopName,
@@ -44,9 +45,9 @@ export async function createPackage(input) {
         `INSERT INTO packages (
            tracking_number, shop_id, customer_name, customer_phone,
            address, city, lat, lng, description,
-           weight_kg, price, payment_method, status
+           weight_kg, price, product_price, amount_to_collect, payment_method, status
          )
-         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, 'RECEIVED')
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, 'RECEIVED')
          RETURNING id`,
         [
           trackingNumber,
@@ -59,7 +60,9 @@ export async function createPackage(input) {
           input.longitude,
           input.description,
           input.weightKg,
-          input.price,
+          input.amountToCollect,
+          input.productPrice,
+          input.amountToCollect,
           input.paymentMethod,
         ]
       );
@@ -132,7 +135,7 @@ const COLUMN_MAP = {
   longitude: "lng",
   description: "description",
   weightKg: "weight_kg",
-  price: "price",
+  productPrice: "product_price",
 };
 
 export async function updatePackage(id, data) {
@@ -149,11 +152,30 @@ export async function updatePackage(id, data) {
       updates.push(`${column} = $${values.length}`);
     }
   }
+  const amountToCollect = data.amountToCollect ?? data.price;
+  if (amountToCollect !== undefined) {
+    values.push(amountToCollect);
+    updates.push(`amount_to_collect = $${values.length}`);
+    values.push(amountToCollect);
+    updates.push(`price = $${values.length}`);
+  }
   updates.push("updated_at = CURRENT_TIMESTAMP");
   values.push(id);
 
   await pool.query(`UPDATE packages SET ${updates.join(", ")} WHERE id = $${values.length}`, values);
   return getPackageById(id);
+}
+
+export async function updatePackageCoordinates(id, latitude, longitude) {
+  await getPackageById(id);
+  const { rows } = await pool.query(
+    `UPDATE packages
+     SET lat = $1, lng = $2, updated_at = CURRENT_TIMESTAMP
+     WHERE id = $3
+     RETURNING id, tracking_number AS "trackingNumber", lat AS "latitude", lng AS "longitude"`,
+    [latitude, longitude, id]
+  );
+  return rows[0];
 }
 
 export async function deletePackage(id) {
@@ -188,8 +210,9 @@ export async function listFailedPackages({ shopId, courierId, city, page, limit 
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.shop_id AS "shopId",
             p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
             p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
-            p.description, p.weight_kg AS "weightKg", p.price AS "price",
-            p.payment_method AS "paymentMethod", p.price AS "price",
+            p.description, p.weight_kg AS "weightKg", p.amount_to_collect AS "price",
+            p.product_price AS "productPrice", p.amount_to_collect AS "amountToCollect",
+            p.payment_method AS "paymentMethod",
             p.status, p.assigned_to AS "driverId",
             p.created_at AS "createdAt", p.updated_at AS "updatedAt",
             s.name AS "shopName", s.phone AS "shopPhone",

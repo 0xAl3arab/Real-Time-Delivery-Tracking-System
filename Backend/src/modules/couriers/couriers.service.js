@@ -15,6 +15,8 @@ const COURIER_SELECT = `
 
 function formatCourier(row) {
   const hasLocation = row.latitude !== null && row.longitude !== null;
+  const isFresh = row.lastLocationAt
+    && Date.now() - new Date(row.lastLocationAt).getTime() <= 2 * 60 * 1000;
   return {
     id: row.id,
     name: row.name,
@@ -25,7 +27,7 @@ function formatCourier(row) {
     latitude: row.latitude ?? null,
     longitude: row.longitude ?? null,
     lastLocationAt: row.lastLocationAt ?? null,
-    locationStatus: hasLocation ? "AVAILABLE" : "UNAVAILABLE",
+    locationStatus: hasLocation ? (isFresh ? "AVAILABLE" : "STALE") : "UNAVAILABLE",
     createdAt: row.createdAt,
     updatedAt: row.updatedAt,
   };
@@ -182,7 +184,7 @@ export async function getCourierActivePackages(id) {
   const { rows } = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city,
-            p.weight_kg AS "weightKg", p.price AS "price",
+            p.weight_kg AS "weightKg", p.amount_to_collect AS "price",
             p.status, p.updated_at AS "updatedAt",
             s.id AS "shopId", s.name AS "shopName"
      FROM packages p

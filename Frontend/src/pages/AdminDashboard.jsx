@@ -86,7 +86,7 @@ export default function AdminDashboard() {
         <>
           <div className="stats-grid">
             <div className="stat-card">
-              <span className="stat-label">Total Packages</span>
+                <span className="stat-label">All Packages</span>
               <span className="stat-value">{stats.totalPackages}</span>
             </div>
             <div className="stat-card">
@@ -143,7 +143,7 @@ export default function AdminDashboard() {
                       <th>Delivered</th>
                       <th>Failed</th>
                       <th>Total</th>
-                      <th>Cash Collected (COD)</th>
+                      <th>COD Collected</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -155,7 +155,7 @@ export default function AdminDashboard() {
                         <td>{row.failedCount}</td>
                         <td>{row.totalCount}</td>
                         <td className="mono">
-                          {Number(row.cashCollected || 0).toFixed(2)}
+                          {Number(row.codCollected ?? row.cashCollected ?? 0).toFixed(2)}
                         </td>
                       </tr>
                     ))}

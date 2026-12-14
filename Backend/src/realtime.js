@@ -105,8 +105,18 @@ export function initRealtime(httpServer) {
 
         acknowledge?.({
           ok: true,
-          location: rows[0].status === "IN_TRANSIT"
-            && rows[0].latitude !== null && rows[0].longitude !== null
+              location: rows[0].status === "IN_TRANSIT"
+                && rows[0].latitude !== null && rows[0].longitude !== null
+                && rows[0].lastLocationAt
+                && Date.now() - new Date(rows[0].lastLocationAt).getTime() <= 2 * 60 * 1000
+            ? {
+                latitude: rows[0].latitude,
+                longitude: rows[0].longitude,
+                lastLocationAt: rows[0].lastLocationAt,
+                    isLive: true,
+              }
+            : null,
+          lastLocation: rows[0].latitude !== null && rows[0].longitude !== null
             ? {
                 latitude: rows[0].latitude,
                 longitude: rows[0].longitude,

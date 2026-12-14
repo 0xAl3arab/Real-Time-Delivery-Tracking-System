@@ -86,11 +86,12 @@ DB_NAME=ragdb
 DB_USER=postgres
 DB_PASSWORD=password
 
-PORT=5000
+PORT=5001
 NODE_ENV=development
 JWT_SECRET=change-this-secret-in-production
 JWT_EXPIRES_IN=1d
-CLIENT_URL=http://localhost:5173
+CLIENT_URL=http://127.0.0.1:5175
+VITE_BACKEND_URL=http://127.0.0.1:5001
 
 ADMIN_NAME=Delivery Administrator
 ADMIN_EMAIL=admin@delivery.local
@@ -133,7 +134,7 @@ Le backend initialise automatiquement le schéma PostgreSQL au démarrage.
 Vérification :
 
 ```text
-http://127.0.0.1:5000/health
+http://127.0.0.1:5001/health
 ```
 
 ## Création du compte administrateur initial
@@ -156,9 +157,9 @@ npm run dev
 
 Adresses disponibles :
 
-- Interface administrateur : `http://127.0.0.1:5173/login`
-- Interface livreur : `http://127.0.0.1:5173/courier`
-- Suivi public : `http://127.0.0.1:5173/track`
+- Interface administrateur : `http://127.0.0.1:5175/login`
+- Interface livreur : `http://127.0.0.1:5175/courier`
+- Suivi public : `http://127.0.0.1:5175/track`
 
 ## Compte administrateur de développement
 

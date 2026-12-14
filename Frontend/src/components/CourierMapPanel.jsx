@@ -2,7 +2,7 @@ export default function CourierMapPanel({ courier, availableCouriers, onSelectCo
   const hasSelected = Boolean(courier);
   const hasLocation =
     courier &&
-    courier.locationStatus === 'AVAILABLE' &&
+    ['AVAILABLE', 'STALE'].includes(courier.locationStatus) &&
     courier.latitude !== null &&
     courier.longitude !== null;
 
@@ -67,9 +67,9 @@ export default function CourierMapPanel({ courier, availableCouriers, onSelectCo
             <div className="map-unavailable">
               <strong>Select a courier to view on the map</strong>
               <p>
-                {availableCouriers.length} courier(s) currently have a GPS
-                location available. Click &ldquo;Map&rdquo; on any courier row
-                below.
+                {availableCouriers.length} courier(s) have saved GPS
+                coordinates. Their timestamps show whether the position is still
+                recent. Click &ldquo;Map&rdquo; on any courier row below.
               </p>
             </div>
           )
@@ -91,7 +91,7 @@ export default function CourierMapPanel({ courier, availableCouriers, onSelectCo
                 </span>
               </span>
               <span>
-                <strong>Last updated:</strong>{' '}
+                <strong>{courier.locationStatus === 'STALE' ? 'Last known location:' : 'Last updated:'}</strong>{' '}
                 {courier.lastLocationAt
                   ? new Date(courier.lastLocationAt).toLocaleString()
                   : '—'}
@@ -102,6 +102,9 @@ export default function CourierMapPanel({ courier, availableCouriers, onSelectCo
               src={buildOsmEmbedUrl(courier.latitude, courier.longitude)}
               className="map-frame"
             />
+            {courier.locationStatus === 'STALE' && (
+              <p className="sub-text">This GPS position is older than 2 minutes; it is not a live location.</p>
+            )}
           </div>
         )}
       </div>

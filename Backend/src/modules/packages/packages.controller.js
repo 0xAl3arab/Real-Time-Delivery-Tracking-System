@@ -4,6 +4,7 @@ import {
   validateFailedPackagesQuery,
   validateListPackagesQuery,
   validatePackageId,
+  validatePackageCoordinates,
   validateTrackingNumber,
   validateUpdatePackage,
 } from "./packages.validation.js";
@@ -36,6 +37,13 @@ export async function updatePackage(req, res) {
   const id = validatePackageId(req.params.id);
   const data = validateUpdatePackage(req.body);
   const pkg = await packagesService.updatePackage(id, data);
+  res.json({ package: pkg });
+}
+
+export async function updatePackageCoordinates(req, res) {
+  const id = validatePackageId(req.params.id);
+  const { latitude, longitude } = validatePackageCoordinates(req.body);
+  const pkg = await packagesService.updatePackageCoordinates(id, latitude, longitude);
   res.json({ package: pkg });
 }
 

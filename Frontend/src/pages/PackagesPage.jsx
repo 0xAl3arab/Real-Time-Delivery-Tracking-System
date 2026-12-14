@@ -4,6 +4,7 @@ import {
   deletePackage,
   getPackageHistory,
   getPackages,
+  updatePackageCoordinates,
   updatePackage,
 } from '../api/packagesApi';
 import { getShops } from '../api/shopsApi';
@@ -24,6 +25,19 @@ const EMPTY_FORM = {
   productPrice: '0',
   amountToCollect: '',
 };
+
+function buildTrackingWhatsAppUrl(pkg) {
+  let phone = String(pkg.customerPhone || '').replace(/\D/g, '');
+  if (phone.startsWith('00')) phone = phone.slice(2);
+  if (phone.startsWith('0')) phone = `212${phone.slice(1)}`;
+  if (!phone || phone.length < 10) return null;
+
+  const publicTrackingUrl = import.meta.env.VITE_PUBLIC_TRACKING_URL || window.location.origin;
+  const trackingUrl = new URL('/track', publicTrackingUrl);
+  trackingUrl.searchParams.set('trackingNumber', pkg.trackingNumber);
+  const message = `Bonjour ${pkg.customerName}, votre colis est enregistré. Numéro de suivi : ${pkg.trackingNumber}. Suivez-le ici : ${trackingUrl}`;
+  return `https://wa.me/${phone}?text=${encodeURIComponent(message)}`;
+}
 
 export default function PackagesPage() {
   const [packages, setPackages] = useState([]);
@@ -47,6 +61,10 @@ export default function PackagesPage() {
   const [editingPkg, setEditingPkg] = useState(null);
   const [editForm, setEditForm] = useState({});
   const [history, setHistory] = useState(null);
+  const [coordinateForm, setCoordinateForm] = useState({ latitude: '', longitude: '' });
+  const [savingCoordinates, setSavingCoordinates] = useState(false);
+  const [createdPackage, setCreatedPackage] = useState(null);
+  const [sendTrackingOnWhatsApp, setSendTrackingOnWhatsApp] = useState(true);
 
   async function loadActiveShops() {
     try {
@@ -116,6 +134,9 @@ export default function PackagesPage() {
 
       const data = await createPackage(payload);
       setForm(EMPTY_FORM);
+      setCreatedPackage(data.package);
+      setSendTrackingOnWhatsApp(true);
+      setCoordinateForm({ latitude: '', longitude: '' });
       setMessage(
         `Package registered with tracking number ${data.package.trackingNumber}.`
       );
@@ -205,6 +226,36 @@ export default function PackagesPage() {
     }
   }
 
+  async function handleSaveCoordinates(e) {
+    e.preventDefault();
+    if (!selectedPkg) return;
+    setError('');
+    setMessage('');
+    setSavingCoordinates(true);
+    try {
+      const data = await updatePackageCoordinates(selectedPkg.id, {
+        latitude: Number(coordinateForm.latitude),
+        longitude: Number(coordinateForm.longitude),
+      });
+      setSelectedPkg((current) => ({ ...current, ...data.package }));
+      await loadPackages(page);
+      setMessage(`Destination coordinates updated for ${data.package.trackingNumber}.`);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSavingCoordinates(false);
+    }
+  }
+
+  function sendTrackingMessage(pkg) {
+    const whatsappUrl = buildTrackingWhatsAppUrl(pkg);
+    if (!whatsappUrl) {
+      setError('Numéro de téléphone invalide. Vérifiez le numéro client (format international, ex. +2126XXXXXXXX).');
+      return;
+    }
+    window.open(whatsappUrl, '_blank', 'noopener,noreferrer');
+  }
+
   return (
     <AdminLayout
       title="Packages"
@@ -212,6 +263,17 @@ export default function PackagesPage() {
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
+      {createdPackage && sendTrackingOnWhatsApp && (
+        <div className="form-actions">
+          <strong>Tracking code: <span className="mono">{createdPackage.trackingNumber}</span></strong>
+        <button type="button" className="btn-sm btn-outline" onClick={() => sendTrackingMessage(createdPackage)}>
+          Ouvrir WhatsApp pour envoyer le suivi
+        </button>
+        <button type="button" className="btn-sm btn-outline" onClick={() => setSendTrackingOnWhatsApp(false)}>
+          Dismiss
+        </button>
+        </div>
+      )}
 
       <PackageHistoryPanel history={history} onClose={() => setHistory(null)} />
 
@@ -414,6 +476,41 @@ export default function PackagesPage() {
               <dd>{selectedPkg.description || '—'}</dd>
             </div>
           </dl>
+          {selectedPkg.latitude == null || selectedPkg.longitude == null ? (
+            <form className="form-grid" onSubmit={handleSaveCoordinates}>
+              <div className="field">
+                <label htmlFor="package-latitude">Destination latitude</label>
+                <input
+                  id="package-latitude"
+                  type="number"
+                  step="any"
+                  min="-90"
+                  max="90"
+                  value={coordinateForm.latitude}
+                  onChange={(e) => setCoordinateForm({ ...coordinateForm, latitude: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="field">
+                <label htmlFor="package-longitude">Destination longitude</label>
+                <input
+                  id="package-longitude"
+                  type="number"
+                  step="any"
+                  min="-180"
+                  max="180"
+                  value={coordinateForm.longitude}
+                  onChange={(e) => setCoordinateForm({ ...coordinateForm, longitude: e.target.value })}
+                  required
+                />
+              </div>
+              <div className="form-actions">
+                <button type="submit" className="btn-primary" disabled={savingCoordinates}>
+                  {savingCoordinates ? 'Saving...' : 'Save destination coordinates'}
+                </button>
+              </div>
+            </form>
+          ) : null}
         </section>
       )}
 
@@ -603,6 +700,10 @@ export default function PackagesPage() {
                             className="btn-sm btn-outline"
                             onClick={() => {
                               setSelectedPkg(pkg);
+                              setCoordinateForm({
+                                latitude: pkg.latitude ?? '',
+                                longitude: pkg.longitude ?? '',
+                              });
                               setEditingPkg(null);
                             }}
                           >
@@ -614,6 +715,13 @@ export default function PackagesPage() {
                             onClick={() => handleViewHistory(pkg)}
                           >
                             History
+                          </button>
+                          <button
+                            type="button"
+                            className="btn-sm btn-outline"
+                            onClick={() => sendTrackingMessage(pkg)}
+                          >
+                            WhatsApp
                           </button>
                           <button
                             type="button"

@@ -38,6 +38,16 @@ export async function getPublicTracking(trackingNumber) {
       : null,
     courierLocation: pkg.status === "IN_TRANSIT"
       && pkg.courierLatitude !== null && pkg.courierLongitude !== null
+      && pkg.courierLocationAt
+      && Date.now() - new Date(pkg.courierLocationAt).getTime() <= 2 * 60 * 1000
+      ? {
+          latitude: pkg.courierLatitude,
+          longitude: pkg.courierLongitude,
+          lastLocationAt: pkg.courierLocationAt,
+          isLive: true,
+        }
+      : null,
+    lastCourierLocation: pkg.courierLatitude !== null && pkg.courierLongitude !== null
       ? {
           latitude: pkg.courierLatitude,
           longitude: pkg.courierLongitude,

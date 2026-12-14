@@ -24,7 +24,7 @@ export async function listCourierPackages(courierId) {
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city, p.lat AS "latitude",
             p.lng AS "longitude", p.description, p.weight_kg AS "weightKg",
-            p.price AS "price", p.payment_method AS "paymentMethod", p.status,
+            p.amount_to_collect AS "price", p.payment_method AS "paymentMethod", p.status,
             p.trip_id AS "tripId", p.stop_order AS "stopOrder", p.updated_at AS "updatedAt",
             s.name AS "shopName", s.phone AS "shopPhone", s.address AS "shopAddress"
      FROM packages p
@@ -92,7 +92,7 @@ export async function updatePackageStatus(courierId, packageId, input) {
     const { rows: updatedRows } = await client.query(
       `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
               p.customer_phone AS "customerPhone", p.address, p.city, p.status,
-              p.price AS "price", p.updated_at AS "updatedAt"
+              p.amount_to_collect AS "price", p.updated_at AS "updatedAt"
        FROM packages p WHERE p.id = $1`,
       [packageId]
     );
@@ -135,7 +135,7 @@ export async function listCourierHistory(courierId) {
     `SELECT da.id, da.result, da.failure_reason AS "failureReason", da.attempted_at AS "attemptedAt",
             p.id AS "packageId", p.tracking_number AS "trackingNumber",
             p.customer_name AS "customerName", p.address, p.city,
-            p.price AS "price"
+            p.amount_to_collect AS "price"
      FROM delivery_attempts da
      JOIN packages p ON p.id = da.package_id
      WHERE da.driver_id = $1
@@ -150,7 +150,7 @@ export async function getPackageByTrackingNumberOrId(courierId, packageId) {
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city, p.lat AS "latitude",
             p.lng AS "longitude", p.description, p.weight_kg AS "weightKg",
-            p.price AS "price", p.payment_method AS "paymentMethod", p.status,
+            p.amount_to_collect AS "price", p.payment_method AS "paymentMethod", p.status,
             s.name AS "shopName", s.phone AS "shopPhone", s.address AS "shopAddress"
      FROM packages p
      JOIN shops s ON s.id = p.shop_id
@@ -234,7 +234,7 @@ export async function startCourierTrip(courierId) {
        FROM selected WHERE p.id = selected.package_id
        RETURNING p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
                  p.customer_phone AS "customerPhone", p.address, p.city, p.status,
-                 p.stop_order AS "stopOrder", p.price AS "price", p.payment_method AS "paymentMethod",
+                 p.stop_order AS "stopOrder", p.amount_to_collect AS "price", p.payment_method AS "paymentMethod",
                  p.updated_at AS "updatedAt"`,
       [runId, orderedIds]
     );
@@ -268,7 +268,7 @@ export async function getCourierActiveTrip(courierId) {
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city,
             p.lat AS "latitude", p.lng AS "longitude", p.status,
-            p.stop_order AS "stopOrder", p.price AS "price", p.payment_method AS "paymentMethod"
+            p.stop_order AS "stopOrder", p.amount_to_collect AS "price", p.payment_method AS "paymentMethod"
      FROM packages p
      WHERE p.trip_id = $1
      ORDER BY p.stop_order NULLS LAST, p.id`,
