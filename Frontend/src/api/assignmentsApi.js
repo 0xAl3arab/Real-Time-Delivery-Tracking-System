@@ -28,3 +28,25 @@ export function reassignPackages(courierId, packageIds) {
 export function getCourierPackages(courierId, status) {
   return apiRequest(`/assignments/courier/${courierId}${toQueryString({ status })}`);
 }
+
+export function getCourierOpenRun(courierId) {
+  return apiRequest(`/assignments/courier/${courierId}/run`);
+}
+
+export function createCourierRun(courierId, packageIds) {
+  return apiRequest('/assignments/runs', {
+    method: 'POST',
+    body: JSON.stringify({ courierId, packageIds }),
+  });
+}
+
+export function replaceCourierRunPackages(runId, packageIds) {
+  return apiRequest(`/assignments/runs/${runId}/packages`, {
+    method: 'PUT',
+    body: JSON.stringify({ packageIds }),
+  });
+}
+
+export function cancelCourierRun(runId) {
+  return apiRequest(`/assignments/runs/${runId}`, { method: 'DELETE' });
+}

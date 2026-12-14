@@ -85,7 +85,7 @@ export function initRealtime(httpServer) {
         }
 
         const { rows } = await pool.query(
-          `SELECT p.id, p.tracking_number AS "trackingNumber",
+          `SELECT p.id, p.tracking_number AS "trackingNumber", p.status,
                   p.assigned_to AS "courierId", dp.latitude, dp.longitude,
                   dp.last_location_at AS "lastLocationAt"
            FROM packages p
@@ -105,7 +105,8 @@ export function initRealtime(httpServer) {
 
         acknowledge?.({
           ok: true,
-          location: rows[0].latitude !== null && rows[0].longitude !== null
+          location: rows[0].status === "IN_TRANSIT"
+            && rows[0].latitude !== null && rows[0].longitude !== null
             ? {
                 latitude: rows[0].latitude,
                 longitude: rows[0].longitude,

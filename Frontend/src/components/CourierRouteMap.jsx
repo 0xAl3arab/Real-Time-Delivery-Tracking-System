@@ -109,6 +109,11 @@ class CourierLocationProvider {
     this.updateCallback?.();
   }
 
+  clearPosition() {
+    this.lastLocation = null;
+    this.lastHeading = null;
+  }
+
   async getCurrentLocation() {
     if (!this.lastLocation) throw new Error('Waiting for your device’s GPS location.');
     return this.lastLocation;
@@ -143,7 +148,7 @@ function updateRemainingRoute(map, route, origin) {
   }
 }
 
-export default function CourierRouteMap({ destination, currentPosition, otherDestinations = [], onSelectDestination }) {
+export default function CourierRouteMap({ destination, currentPosition, locationSharing = true, otherDestinations = [], onSelectDestination }) {
   const mapElement = useRef(null);
   const ferrostarElement = useRef(null);
   const mapRef = useRef(null);
@@ -323,6 +328,25 @@ export default function CourierRouteMap({ destination, currentPosition, otherDes
   }, [currentPosition]);
 
   useEffect(() => {
+    if (locationSharing) return;
+    originRef.current = null;
+    providerRef.current?.clearPosition();
+    setOrigin(null);
+    setTripState(null);
+    setLocationMessage('');
+    setRouteError('');
+    setRouteLoading(false);
+    setRoutePhase('');
+    setArrived(false);
+    destinationKeyRef.current = '';
+    markerRef.current?.remove();
+    markerRef.current = null;
+    coreRef.current?.stopNavigation().catch(() => {});
+    const routeSource = mapRef.current?.getSource('route');
+    routeSource?.setData({ type: 'Feature', geometry: { type: 'LineString', coordinates: [] }, properties: {} });
+  }, [locationSharing]);
+
+  useEffect(() => {
     const map = mapRef.current;
     if (!map || origin || !destinationPoint) return;
     map.easeTo({ center: [destinationPoint.lng, destinationPoint.lat], zoom: 12, pitch: 0, bearing: 0, duration: 500 });
@@ -335,9 +359,14 @@ export default function CourierRouteMap({ destination, currentPosition, otherDes
     const provider = providerRef.current;
     const ferrostarMap = ferrostarElement.current;
     if (!core || !provider || !ferrostarMap) return undefined;
+    if (!locationSharing) {
+      setRouteLoading(false);
+      setRoutePhase('');
+      return undefined;
+    }
     if (!hasCurrentPosition) {
       setRouteLoading(true);
-      setRoutePhase('Getting your current location…');
+      setRoutePhase('Waiting for live location data…');
       return undefined;
     }
     if (destinationKeyRef.current === destinationKey) return undefined;
@@ -404,7 +433,7 @@ export default function CourierRouteMap({ destination, currentPosition, otherDes
       cancelled = true;
       if (!routeStarted && destinationKeyRef.current === destinationKey) destinationKeyRef.current = '';
     };
-  }, [destinationKey, destinationPoint, hasCurrentPosition]);
+  }, [destinationKey, destinationPoint, hasCurrentPosition, locationSharing]);
 
   useEffect(() => {
     const map = mapRef.current;
@@ -491,7 +520,8 @@ export default function CourierRouteMap({ destination, currentPosition, otherDes
       )}
       {routeLoading && <p className="courier-route-note" role="status">{routePhase}</p>}
       {routeError && <p className="courier-route-error" role="alert">{routeError}</p>}
-      {!origin && !locationMessage && !routeError && (
+      {!locationSharing && <p className="courier-route-note" role="status">No live location data now. GPS sharing is paused until a run starts.</p>}
+      {locationSharing && !origin && !locationMessage && !routeError && (
         <p className="courier-route-note">Waiting for your device’s GPS location…</p>
       )}
       <div className="courier-route-map">
@@ -519,7 +549,7 @@ export default function CourierRouteMap({ destination, currentPosition, otherDes
         </button>
       </div>
       {locationMessage && <p className="courier-route-note">{locationMessage}</p>}
-      {!destinationPoint && <p className="courier-route-note">This package has no destination coordinates.</p>}
+      {!destinationPoint && <p className="courier-route-note">Route unavailable here because this package has no destination coordinates. Use Navigate to search the address in Google Maps.</p>}
       {otherDestinations.length > 0 && (
         <div className="courier-route-stops" aria-label="Other trip stops">
           {otherDestinations.map((stop) => (

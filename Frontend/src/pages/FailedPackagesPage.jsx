@@ -73,7 +73,7 @@ export default function FailedPackagesPage() {
     setMessage('');
     try {
       await retryPackage(pkg.id);
-      setMessage(`Package ${pkg.trackingNumber} returned to RECEIVED for retry.`);
+      setMessage(`Package ${pkg.trackingNumber} is assigned to its current courier for another run.`);
       await loadFailed(page);
     } catch (err) {
       setError(err.message);
@@ -81,14 +81,14 @@ export default function FailedPackagesPage() {
   }
 
   async function handleReturn(pkg) {
-    if (!window.confirm(`Mark ${pkg.trackingNumber} as RETURNED to shop?`)) {
+    if (!window.confirm(`Return ${pkg.trackingNumber} to the depot? It will become available for admin reassignment.`)) {
       return;
     }
     setError('');
     setMessage('');
     try {
       await returnPackage(pkg.id);
-      setMessage(`Package ${pkg.trackingNumber} marked as RETURNED.`);
+      setMessage(`Package ${pkg.trackingNumber} returned to the depot and is available for reassignment.`);
       await loadFailed(page);
     } catch (err) {
       setError(err.message);
@@ -108,7 +108,7 @@ export default function FailedPackagesPage() {
   return (
     <AdminLayout
       title="Failed Deliveries"
-      subtitle="Review failed delivery attempts and decide whether to retry or return to the shop."
+      subtitle="Review failed delivery attempts and decide whether the courier retries from the vehicle or the package returns to the depot."
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
@@ -212,7 +212,7 @@ export default function FailedPackagesPage() {
                           className="btn-sm btn-danger-outline"
                           onClick={() => handleReturn(pkg)}
                         >
-                          Return to Shop
+                          Return to Depot
                         </button>
                       </div>
                     </td>

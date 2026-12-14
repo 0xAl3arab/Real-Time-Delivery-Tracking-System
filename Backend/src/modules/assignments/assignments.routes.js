@@ -11,5 +11,9 @@ router.post("/assign", assignmentsController.assignPackages);
 router.post("/unassign", assignmentsController.unassignPackages);
 router.post("/reassign", assignmentsController.reassignPackages);
 router.get("/courier/:courierId", assignmentsController.listCourierPackages);
+router.get("/courier/:courierId/run", assignmentsController.getCourierOpenRun);
+router.post("/runs", assignmentsController.createCourierRun);
+router.put("/runs/:runId/packages", assignmentsController.replaceCourierRunPackages);
+router.delete("/runs/:runId", assignmentsController.cancelCourierRun);
 
 export default router;

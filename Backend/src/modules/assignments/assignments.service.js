@@ -8,6 +8,7 @@ const SELECT_SQL = `
          p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
          p.weight_kg AS "weightKg", p.price AS "price",
          p.status, p.assigned_to AS "driverId",
+         p.trip_id AS "tripId", p.stop_order AS "stopOrder",
          p.created_at AS "createdAt", p.updated_at AS "updatedAt",
          s.name AS "shopName"
   FROM packages p
@@ -34,8 +35,9 @@ async function ensureActiveCourier(client, courierId) {
 }
 
 async function checkBatchPackages(client, packageIds, expectedStatus) {
+  const expectedStatuses = Array.isArray(expectedStatus) ? expectedStatus : [expectedStatus];
   const { rows } = await client.query(
-    `SELECT id, tracking_number AS "trackingNumber", status
+    `SELECT id, tracking_number AS "trackingNumber", status, trip_id AS "tripId"
      FROM packages WHERE id = ANY($1::int[]) FOR UPDATE`,
     [packageIds]
   );
@@ -45,11 +47,17 @@ async function checkBatchPackages(client, packageIds, expectedStatus) {
     const pkg = rows.find((item) => item.id === id);
     if (!pkg) {
       failures.push({ packageId: id, reason: "Package not found" });
-    } else if (pkg.status !== expectedStatus) {
+    } else if (!expectedStatuses.includes(pkg.status)) {
       failures.push({
         packageId: id,
         trackingNumber: pkg.trackingNumber,
-        reason: `Package status is ${pkg.status}; expected ${expectedStatus}`,
+        reason: `Package status is ${pkg.status}; expected ${expectedStatuses.join(" or ")}`,
+      });
+    } else if (pkg.tripId) {
+      failures.push({
+        packageId: id,
+        trackingNumber: pkg.trackingNumber,
+        reason: "Package is already included in a delivery run",
       });
     }
   }
@@ -65,7 +73,7 @@ async function checkBatchPackages(client, packageIds, expectedStatus) {
 }
 
 export async function listUnassignedPackages({ shopId, city, page, limit }) {
-  const conditions = ["p.status = 'RECEIVED'"];
+  const conditions = ["p.status IN ('RECEIVED', 'RETURNED')"];
   const values = [];
 
   if (shopId) {
@@ -96,7 +104,7 @@ export async function listUnassignedPackages({ shopId, city, page, limit }) {
 export async function assignPackages({ courierId, packageIds }) {
   const packages = await withTransaction(async (client) => {
     await ensureActiveCourier(client, courierId);
-    await checkBatchPackages(client, packageIds, "RECEIVED");
+    await checkBatchPackages(client, packageIds, ["RECEIVED", "RETURNED"]);
 
     await client.query(
       `UPDATE packages SET assigned_to = $1, status = 'ASSIGNED', updated_at = CURRENT_TIMESTAMP
@@ -169,4 +177,178 @@ export async function listCourierPackages({ courierId, status }) {
   );
 
   return { courier: courierRows[0], packages: rows.map(formatPkg) };
+}
+
+async function getRunWithPackages(client, runId) {
+  const { rows: runRows } = await client.query(
+    `SELECT t.id, t.courier_id AS "courierId", t.status,
+            t.started_at AS "startedAt", t.ended_at AS "endedAt",
+            u.name AS "courierName"
+     FROM trips t JOIN users u ON u.id = t.courier_id
+     WHERE t.id = $1`,
+    [runId]
+  );
+  if (!runRows[0]) return null;
+  const { rows: packages } = await client.query(
+    `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
+            p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
+            p.weight_kg AS "weightKg", p.status, p.stop_order AS "stopOrder",
+            s.name AS "shopName"
+     FROM packages p JOIN shops s ON s.id = p.shop_id
+     WHERE p.trip_id = $1
+     ORDER BY p.stop_order NULLS LAST, p.id`,
+    [runId]
+  );
+  return { ...runRows[0], packages };
+}
+
+export async function getCourierOpenRun(courierId) {
+  const { rows } = await pool.query(
+    `SELECT id FROM trips WHERE courier_id = $1 AND status IN ('PLANNED', 'ACTIVE')
+     ORDER BY id DESC LIMIT 1`,
+    [courierId]
+  );
+  return rows[0] ? getRunWithPackages(pool, rows[0].id) : null;
+}
+
+export async function createCourierRun({ courierId, packageIds }) {
+  return withTransaction(async (client) => {
+    await ensureActiveCourier(client, courierId);
+    await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [courierId]);
+    const { rows: openRuns } = await client.query(
+      `SELECT id FROM trips WHERE courier_id = $1 AND status IN ('PLANNED', 'ACTIVE') FOR UPDATE`,
+      [courierId]
+    );
+    if (openRuns.length) throw httpError(409, "This courier already has a planned or active run.");
+
+    const { rows: packages } = await client.query(
+      `SELECT id, tracking_number AS "trackingNumber", assigned_to AS "courierId",
+              status, trip_id AS "tripId", lat, lng
+       FROM packages WHERE id = ANY($1::int[]) FOR UPDATE`,
+      [packageIds]
+    );
+    const byId = new Map(packages.map((pkg) => [pkg.id, pkg]));
+    const failures = packageIds.flatMap((id) => {
+      const pkg = byId.get(id);
+      if (!pkg) return [{ packageId: id, reason: "Package not found" }];
+      if (pkg.courierId !== courierId || !["ASSIGNED", "PICKED_UP"].includes(pkg.status) || pkg.tripId) {
+        return [{ packageId: id, trackingNumber: pkg.trackingNumber, reason: "Package must be assigned to this courier and not be in another run" }];
+      }
+      if (pkg.lat === null || pkg.lng === null) {
+        return [{ packageId: id, trackingNumber: pkg.trackingNumber, reason: "Package needs destination coordinates before it can be added to a run" }];
+      }
+      return [];
+    });
+    if (failures.length) throw httpError(409, "Could not create the run with these packages", { failures });
+
+    const { rows: tripRows } = await client.query(
+      `INSERT INTO trips (courier_id, status) VALUES ($1, 'PLANNED') RETURNING id`,
+      [courierId]
+    );
+    const runId = tripRows[0].id;
+    await client.query(
+      `WITH selected AS (
+         SELECT package_id, ordinal::int AS stop_order
+         FROM unnest($2::int[]) WITH ORDINALITY AS item(package_id, ordinal)
+       )
+       UPDATE packages p SET trip_id = $1, stop_order = selected.stop_order
+       FROM selected WHERE p.id = selected.package_id`,
+      [runId, packageIds]
+    );
+    return getRunWithPackages(client, runId);
+  });
+}
+
+export async function replaceCourierRunPackages({ runId, packageIds }) {
+  return withTransaction(async (client) => {
+    const { rows: candidateRows } = await client.query(
+      `SELECT id, courier_id AS "courierId" FROM trips WHERE id = $1`,
+      [runId]
+    );
+    if (!candidateRows[0]) throw httpError(404, "Delivery run not found");
+    await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [candidateRows[0].courierId]);
+    const { rows: runRows } = await client.query(
+      `SELECT id, courier_id AS "courierId", status FROM trips WHERE id = $1 FOR UPDATE`,
+      [runId]
+    );
+    const run = runRows[0];
+    if (!run) throw httpError(404, "Delivery run not found");
+    if (run.status !== "PLANNED") throw httpError(409, "Packages cannot be changed after a run has started.");
+
+    const { rows: currentRows } = await client.query(
+      `SELECT id, status FROM packages WHERE trip_id = $1 FOR UPDATE`,
+      [runId]
+    );
+    const currentIds = new Set(currentRows.map((pkg) => pkg.id));
+    const { rows: desiredRows } = await client.query(
+      `SELECT id, tracking_number AS "trackingNumber", assigned_to AS "courierId",
+              status, trip_id AS "tripId", lat, lng
+       FROM packages WHERE id = ANY($1::int[]) FOR UPDATE`,
+      [packageIds]
+    );
+    const byId = new Map(desiredRows.map((pkg) => [pkg.id, pkg]));
+    const failures = packageIds.flatMap((id) => {
+      const pkg = byId.get(id);
+      if (!pkg) return [{ packageId: id, reason: "Package not found" }];
+      if (pkg.courierId !== run.courierId || !["ASSIGNED", "PICKED_UP"].includes(pkg.status)) {
+        return [{ packageId: id, trackingNumber: pkg.trackingNumber, reason: "Package must be assigned to this courier and still be awaiting delivery" }];
+      }
+      if (pkg.tripId && pkg.tripId !== runId) {
+        return [{ packageId: id, trackingNumber: pkg.trackingNumber, reason: "Package belongs to another run" }];
+      }
+      if (pkg.lat === null || pkg.lng === null) {
+        return [{ packageId: id, trackingNumber: pkg.trackingNumber, reason: "Package needs destination coordinates before it can be added to a run" }];
+      }
+      return [];
+    });
+    if (failures.length) throw httpError(409, "Could not update the run package list", { failures });
+
+    const desiredIds = new Set(packageIds);
+    const removedIds = [...currentIds].filter((id) => !desiredIds.has(id));
+    if (removedIds.length) {
+      await client.query(
+        `UPDATE packages SET trip_id = NULL, stop_order = NULL
+         WHERE id = ANY($1::int[]) AND trip_id = $2`,
+        [removedIds, runId]
+      );
+    }
+    if (packageIds.length) {
+      await client.query(
+        `WITH selected AS (
+           SELECT package_id, ordinal::int AS stop_order
+           FROM unnest($2::int[]) WITH ORDINALITY AS item(package_id, ordinal)
+         )
+         UPDATE packages p SET trip_id = $1, stop_order = selected.stop_order
+         FROM selected WHERE p.id = selected.package_id`,
+        [runId, packageIds]
+      );
+    } else {
+      throw httpError(400, "A planned run must contain at least one package.");
+    }
+    return getRunWithPackages(client, runId);
+  });
+}
+
+export async function cancelCourierRun(runId) {
+  return withTransaction(async (client) => {
+    const { rows: candidateRows } = await client.query(
+      `SELECT id, courier_id AS "courierId" FROM trips WHERE id = $1`,
+      [runId]
+    );
+    if (!candidateRows[0]) throw httpError(404, "Delivery run not found");
+    await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [candidateRows[0].courierId]);
+    const { rows } = await client.query(
+      `SELECT id, courier_id AS "courierId", status FROM trips WHERE id = $1 FOR UPDATE`,
+      [runId]
+    );
+    if (!rows[0]) throw httpError(404, "Delivery run not found");
+    if (rows[0].status !== "PLANNED") throw httpError(409, "Only a planned run can be cancelled.");
+    await client.query(
+      `UPDATE packages SET trip_id = NULL, stop_order = NULL
+       WHERE trip_id = $1`,
+      [runId]
+    );
+    await client.query(`DELETE FROM trips WHERE id = $1`, [runId]);
+    return { cancelled: true, runId };
+  });
 }

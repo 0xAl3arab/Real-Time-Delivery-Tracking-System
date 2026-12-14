@@ -41,10 +41,14 @@ ALTER TABLE shops ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TR
 CREATE TABLE IF NOT EXISTS trips (
   id SERIAL PRIMARY KEY,
   courier_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
-  status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' CHECK (status IN ('ACTIVE', 'ENDED')),
+  status VARCHAR(20) NOT NULL DEFAULT 'PLANNED' CHECK (status IN ('PLANNED', 'ACTIVE', 'ENDED')),
   started_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
   ended_at TIMESTAMP WITH TIME ZONE
 );
+
+ALTER TABLE trips DROP CONSTRAINT IF EXISTS trips_status_check;
+ALTER TABLE trips ADD CONSTRAINT trips_status_check CHECK (status IN ('PLANNED', 'ACTIVE', 'ENDED'));
+ALTER TABLE trips ALTER COLUMN status SET DEFAULT 'PLANNED';
 
 CREATE TABLE IF NOT EXISTS packages (
   id SERIAL PRIMARY KEY,
@@ -68,6 +72,30 @@ CREATE TABLE IF NOT EXISTS packages (
 );
 
 ALTER TABLE packages ADD COLUMN IF NOT EXISTS trip_id INTEGER REFERENCES trips(id) ON DELETE SET NULL;
+ALTER TABLE packages ADD COLUMN IF NOT EXISTS stop_order INTEGER;
+
+-- Preserve deliveries that were already in transit before runs became required.
+INSERT INTO trips (courier_id, status)
+SELECT DISTINCT p.assigned_to, 'ACTIVE'
+FROM packages p
+WHERE p.status = 'IN_TRANSIT' AND p.assigned_to IS NOT NULL AND p.trip_id IS NULL
+  AND NOT EXISTS (
+    SELECT 1 FROM trips t WHERE t.courier_id = p.assigned_to AND t.status IN ('PLANNED', 'ACTIVE')
+  );
+
+UPDATE packages p
+SET trip_id = t.id
+FROM trips t
+WHERE p.status = 'IN_TRANSIT' AND p.assigned_to = t.courier_id
+  AND p.trip_id IS NULL AND t.status = 'ACTIVE';
+
+WITH ordered_legacy_stops AS (
+  SELECT id, ROW_NUMBER() OVER (PARTITION BY trip_id ORDER BY updated_at, id)::int AS stop_order
+  FROM packages
+  WHERE status = 'IN_TRANSIT' AND trip_id IS NOT NULL AND stop_order IS NULL
+)
+UPDATE packages p SET stop_order = ordered_legacy_stops.stop_order
+FROM ordered_legacy_stops WHERE p.id = ordered_legacy_stops.id;
 
 CREATE TABLE IF NOT EXISTS delivery_attempts (
   id SERIAL PRIMARY KEY,

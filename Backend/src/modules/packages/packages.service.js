@@ -241,13 +241,16 @@ export async function listFailedPackages({ shopId, courierId, city, page, limit 
 export async function retryFailedPackage(id) {
   let trackingNumber;
   await withTransaction(async (client) => {
-    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status FROM packages WHERE id = $1 FOR UPDATE", [id]);
+    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status, assigned_to AS \"assignedCourierId\" FROM packages WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) throw httpError(404, "Package not found");
     if (rows[0].status !== "FAILED") throw httpError(409, "Only FAILED packages can be retried");
     trackingNumber = rows[0].trackingNumber;
 
+    if (!rows[0].assignedCourierId) {
+      throw httpError(409, "This failed package has no assigned courier. Return it to the depot for reassignment.");
+    }
     await client.query(
-      "UPDATE packages SET status = 'RECEIVED', assigned_to = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
+      "UPDATE packages SET status = 'ASSIGNED', trip_id = NULL, stop_order = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1",
       [id]
     );
   });
@@ -260,12 +263,12 @@ export async function retryFailedPackage(id) {
 export async function returnFailedPackage(id) {
   let trackingNumber;
   await withTransaction(async (client) => {
-    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status FROM packages WHERE id = $1 FOR UPDATE", [id]);
+    const { rows } = await client.query("SELECT id, tracking_number AS \"trackingNumber\", status, assigned_to AS \"assignedCourierId\" FROM packages WHERE id = $1 FOR UPDATE", [id]);
     if (!rows[0]) throw httpError(404, "Package not found");
-    if (rows[0].status !== "FAILED") throw httpError(409, "Only FAILED packages can be returned to the shop");
+    if (rows[0].status !== "FAILED") throw httpError(409, "Only FAILED packages can be returned to the depot");
     trackingNumber = rows[0].trackingNumber;
 
-    await client.query("UPDATE packages SET status = 'RETURNED', updated_at = CURRENT_TIMESTAMP WHERE id = $1", [id]);
+    await client.query("UPDATE packages SET status = 'RETURNED', assigned_to = NULL, trip_id = NULL, stop_order = NULL, updated_at = CURRENT_TIMESTAMP WHERE id = $1", [id]);
   });
 
   const pkg = await getPackageById(id);

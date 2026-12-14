@@ -1,6 +1,6 @@
 import { httpError, parsePositiveInt } from "../../utils/validation.js";
 
-const PACKAGE_STATUSES = new Set(["PICKED_UP", "IN_TRANSIT", "DELIVERED", "FAILED"]);
+const PACKAGE_STATUSES = new Set(["PICKED_UP", "DELIVERED", "FAILED"]);
 
 export function validatePackageId(rawId) {
   const id = parsePositiveInt(rawId);
@@ -11,7 +11,7 @@ export function validatePackageId(rawId) {
 export function validateStatusUpdate(body) {
   const status = body?.status;
   if (!PACKAGE_STATUSES.has(status)) {
-    throw httpError(400, "Status must be PICKED_UP, IN_TRANSIT, DELIVERED, or FAILED");
+    throw httpError(400, "Status must be PICKED_UP, DELIVERED, or FAILED. Starting a run moves its packages into transit.");
   }
   if (status === "FAILED") {
     const failureReason = body.failureReason;

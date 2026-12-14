@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import {
   assignPackages,
+  cancelCourierRun,
+  createCourierRun,
   getCourierPackages,
+  getCourierOpenRun,
   getUnassignedPackages,
   reassignPackages,
+  replaceCourierRunPackages,
   unassignPackages,
 } from '../api/assignmentsApi';
 import { getCouriers } from '../api/couriersApi';
@@ -25,8 +29,10 @@ export default function AssignmentsPage() {
   const [targetCourierId, setTargetCourierId] = useState('');
 
   const [inspectCourierId, setInspectCourierId] = useState('');
-  const [inspectStatus, setInspectStatus] = useState('ASSIGNED');
+  const [inspectStatus, setInspectStatus] = useState('');
   const [courierPackages, setCourierPackages] = useState([]);
+  const [openRun, setOpenRun] = useState(null);
+  const [runPackageIds, setRunPackageIds] = useState([]);
   const [selectedAssignedIds, setSelectedAssignedIds] = useState([]);
   const [reassignCourierId, setReassignCourierId] = useState('');
 
@@ -74,8 +80,15 @@ export default function AssignmentsPage() {
     }
     try {
       setError('');
-      const data = await getCourierPackages(courierId, status || undefined);
+      const [data, runData] = await Promise.all([
+        getCourierPackages(courierId, status || undefined),
+        getCourierOpenRun(courierId),
+      ]);
       setCourierPackages(data.packages);
+      setOpenRun(runData.run);
+      setRunPackageIds(runData.run?.status === 'PLANNED'
+        ? runData.run.packages.map((pkg) => pkg.id)
+        : []);
       setSelectedAssignedIds([]);
     } catch (err) {
       setError(err.message);
@@ -149,10 +162,49 @@ export default function AssignmentsPage() {
     }
   }
 
+  function toggleRunPackage(id) {
+    setRunPackageIds((current) => current.includes(id)
+      ? current.filter((item) => item !== id)
+      : [...current, id]);
+  }
+
+  async function handleSaveRun() {
+    if (!inspectCourierId || runPackageIds.length === 0) return;
+    setError('');
+    setMessage('');
+    try {
+      const data = openRun?.status === 'PLANNED'
+        ? await replaceCourierRunPackages(openRun.id, runPackageIds)
+        : await createCourierRun(Number(inspectCourierId), runPackageIds);
+      setOpenRun(data.run);
+      setRunPackageIds(data.run.packages.map((pkg) => pkg.id));
+      setMessage(openRun?.status === 'PLANNED'
+        ? 'Planned run updated.'
+        : `Run #${data.run.id} planned with ${data.run.packages.length} package(s).`);
+      await loadCourierPackages(inspectCourierId, inspectStatus);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
+  async function handleCancelRun() {
+    if (!openRun || openRun.status !== 'PLANNED') return;
+    if (!window.confirm(`Cancel planned run #${openRun.id}? Its packages will remain assigned to the courier.`)) return;
+    setError('');
+    setMessage('');
+    try {
+      await cancelCourierRun(openRun.id);
+      setMessage(`Planned run #${openRun.id} cancelled. Its packages remain assigned to the courier.`);
+      await loadCourierPackages(inspectCourierId, inspectStatus);
+    } catch (err) {
+      setError(err.message);
+    }
+  }
+
   return (
     <AdminLayout
       title="Package Assignments"
-      subtitle="Manually assign received packages to active couriers or reassign existing ones."
+      subtitle="Assign new or depot-returned packages to couriers, then prepare one locked delivery run at a time for each courier."
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
@@ -229,6 +281,7 @@ export default function AssignmentsPage() {
                 <tr>
                   <th></th>
                   <th>Tracking #</th>
+                  <th>Status</th>
                   <th>Shop</th>
                   <th>Address</th>
                   <th>City</th>
@@ -250,6 +303,7 @@ export default function AssignmentsPage() {
                       />
                     </td>
                     <td className="mono">{pkg.trackingNumber}</td>
+                    <td>{pkg.status === 'RETURNED' ? 'Returned to depot' : 'Received'}</td>
                     <td>{pkg.shop?.name || '—'}</td>
                     <td>{pkg.address}</td>
                     <td>{pkg.city}</td>
@@ -294,12 +348,48 @@ export default function AssignmentsPage() {
               <option value="IN_TRANSIT">IN_TRANSIT</option>
               <option value="DELIVERED">DELIVERED</option>
               <option value="FAILED">FAILED</option>
+              <option value="RETURNED">RETURNED</option>
             </select>
           </div>
         </div>
 
         {inspectCourierId && (
           <>
+            <div className="panel-toolbar">
+              <div>
+                <strong>
+                  {openRun
+                    ? `Run #${openRun.id} · ${openRun.status}`
+                    : 'No planned or active run for this courier'}
+                </strong>
+                <p className="helper-text">
+                  Select assigned packages below to prepare the courier’s next run. The list locks when the courier starts it.
+                  {' '}Each package needs destination coordinates; stops are ordered from the courier’s latest GPS position when the run starts.
+                  {openRun?.status === 'PLANNED' && ` Current run has ${openRun.packages.length} package(s).`}
+                  {openRun?.status === 'ACTIVE' && ` Started ${new Date(openRun.startedAt).toLocaleString()}.`}
+                </p>
+              </div>
+              <button
+                type="button"
+                className="btn-sm btn-outline"
+                onClick={() => loadCourierPackages(inspectCourierId, inspectStatus)}
+              >
+                Refresh Run
+              </button>
+              <button
+                type="button"
+                className="btn-sm btn-primary"
+                disabled={runPackageIds.length === 0 || openRun?.status === 'ACTIVE'}
+                onClick={handleSaveRun}
+              >
+                {openRun?.status === 'PLANNED' ? 'Save Run Packages' : `Plan Run (${runPackageIds.length})`}
+              </button>
+              {openRun?.status === 'PLANNED' && (
+                <button type="button" className="btn-sm btn-outline" onClick={handleCancelRun}>
+                  Cancel Planned Run
+                </button>
+              )}
+            </div>
             <div className="panel-toolbar">
               <div className="filter-bar">
                 <button
@@ -342,6 +432,7 @@ export default function AssignmentsPage() {
                   <thead>
                     <tr>
                       <th></th>
+                      <th>Run</th>
                       <th>Tracking #</th>
                       <th>Customer</th>
                       <th>City</th>
@@ -355,7 +446,7 @@ export default function AssignmentsPage() {
                           <input
                             type="checkbox"
                             className="checkbox"
-                            disabled={pkg.status !== 'ASSIGNED'}
+                            disabled={pkg.status !== 'ASSIGNED' || Boolean(pkg.tripId)}
                             checked={selectedAssignedIds.includes(pkg.id)}
                             onChange={() =>
                               toggleId(
@@ -365,6 +456,23 @@ export default function AssignmentsPage() {
                               )
                             }
                           />
+                        </td>
+                        <td>
+                          {['ASSIGNED', 'PICKED_UP'].includes(pkg.status)
+                          && (!pkg.tripId || pkg.tripId === openRun?.id)
+                          && openRun?.status !== 'ACTIVE' ? (
+                            <input
+                              type="checkbox"
+                              className="checkbox"
+                              checked={runPackageIds.includes(pkg.id)}
+                              onChange={() => toggleRunPackage(pkg.id)}
+                              aria-label={`Include ${pkg.trackingNumber} in run`}
+                            />
+                          ) : pkg.tripId === openRun?.id ? (
+                            <span>{pkg.stopOrder ? `Stop ${pkg.stopOrder}` : 'In run'}</span>
+                          ) : (
+                            <span>—</span>
+                          )}
                         </td>
                         <td className="mono">{pkg.trackingNumber}</td>
                         <td>{pkg.customerName}</td>

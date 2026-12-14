@@ -19,7 +19,8 @@ Application de gestion et de suivi des livraisons destinée aux administrateurs,
 - Interface dédiée aux comptes ayant le rôle `DELIVERY`.
 - Consultation des colis actifs assignés.
 - Téléphone, adresse, montant COD et boutique associés à chaque colis.
-- Changement du statut : `PICKED_UP`, `IN_TRANSIT`, `DELIVERED` ou `FAILED`.
+- Changement du statut : `PICKED_UP`, `DELIVERED` ou `FAILED`; le démarrage d’une tournée passe les colis en `IN_TRANSIT`.
+- Les tournées sont préparées par l’administration; le livreur récupère les colis, démarre une tournée, puis livre les arrêts dans l’ordre indiqué.
 - Motif obligatoire pour une livraison échouée.
 - Historique personnel des livraisons et tentatives.
 - Mise à jour périodique de la position GPS.
@@ -176,7 +177,16 @@ Ces identifiants sont réservés au développement. Ils doivent être remplacés
 - `delivery_profiles` : poids maximal, activité, position GPS du livreur.
 - `shops` : boutiques expéditrices.
 - `packages` : colis, destinataires, adresse, COD et statut.
+- `trips` : tournées planifiées, en cours ou terminées; les colis gardent leur ordre d’arrêt.
 - `delivery_attempts` : résultat, motif d’échec et date des tentatives.
+
+### Organisation des tournées
+
+- L’administrateur affecte les colis au livreur, puis prépare la liste de sa prochaine tournée.
+- Un colis doit avoir des coordonnées de destination pour être ajouté à une tournée.
+- Le livreur marque chaque colis prévu comme récupéré. Il peut démarrer la tournée uniquement lorsque tous ses colis sont récupérés.
+- La liste est verrouillée au démarrage. Le livreur livre les arrêts un par un; l’ordre est calculé depuis sa position GPS récente et les destinations.
+- Un livreur ne peut avoir qu’une tournée planifiée ou active à la fois. Après avoir terminé tous les colis, il termine la tournée; l’administration peut alors en préparer une autre.
 
 ### Statuts d’un colis
 
@@ -214,6 +224,9 @@ GET   /api/courier/me/packages
 PATCH /api/courier/packages/:id/status
 PUT   /api/courier/location
 GET   /api/courier/me/history
+POST  /api/courier/trips/start
+GET   /api/courier/trips/me
+POST  /api/courier/trips/end
 ```
 
 ### Suivi public

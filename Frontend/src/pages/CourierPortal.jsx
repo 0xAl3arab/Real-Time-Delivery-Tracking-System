@@ -12,24 +12,6 @@ import CourierRouteMap from '../components/CourierRouteMap';
 import { useAuth } from '../context/AuthContext';
 import { reconnectTrackingSocketWithSession } from '../realtime';
 
-const NEXT_ACTIONS = {
-  ASSIGNED: [{ status: 'PICKED_UP', label: 'Mark picked up' }],
-  PICKED_UP: [{ status: 'IN_TRANSIT', label: 'Start delivery' }],
-  IN_TRANSIT: [
-    { status: 'DELIVERED', label: 'Mark delivered' },
-    { status: 'FAILED', label: 'Report failure' },
-  ],
-};
-
-const ALLOWED_FAILURE_REASONS = [
-  'CUSTOMER_NOT_ANSWERING',
-  'CUSTOMER_NOT_AT_ADDRESS',
-  'WRONG_ADDRESS',
-  'CUSTOMER_REFUSED',
-  'CUSTOMER_POSTPONED',
-  'OTHER',
-];
-
 function packageCoordinates(pkg) {
   if (pkg?.latitude === null || pkg?.latitude === undefined || pkg?.latitude === ''
     || pkg?.longitude === null || pkg?.longitude === undefined || pkg?.longitude === '') return null;
@@ -40,8 +22,13 @@ function packageCoordinates(pkg) {
   return { latitude, longitude };
 }
 
-function mapsDirectionsUrl(latitude, longitude) {
-  return `https://www.google.com/maps/dir/?api=1&destination=${latitude},${longitude}&travelmode=driving`;
+function mapsDirectionsUrl(pkg, coordinates) {
+  const destination = coordinates
+    ? `${coordinates.latitude},${coordinates.longitude}`
+    : [pkg.customerName, pkg.address, pkg.city].filter(Boolean).join(', ');
+  if (!destination) return '';
+  const query = new URLSearchParams({ api: '1', destination, travelmode: 'driving' });
+  return `https://www.google.com/maps/dir/?${query.toString()}`;
 }
 
 const STATUS_BADGES = {
@@ -64,6 +51,7 @@ export default function CourierPortal() {
   const [failureReason, setFailureReason] = useState('');
   const [activeTrip, setActiveTrip] = useState(null);
   const [selectedPackageId, setSelectedPackageId] = useState(null);
+  const [tripMessage, setTripMessage] = useState('');
 
   async function loadData() {
     try {
@@ -83,12 +71,14 @@ export default function CourierPortal() {
     }
   }
 
-  useEffect(() => {
-    if (!selectedPackageId || loading) return;
-    if (!packages.some((pkg) => pkg.id === selectedPackageId)) {
-      setSelectedPackageId(null);
-    }
-  }, [packages, selectedPackageId, loading]);
+  const nextStop = activeTrip?.status === 'ACTIVE'
+    ? activeTrip.packages.find((pkg) => pkg.status === 'IN_TRANSIT') || null
+    : null;
+  const plannedPackages = activeTrip?.packages || [];
+  const pickedUpCount = plannedPackages.filter((pkg) => pkg.status === 'PICKED_UP').length;
+  const canStartRun = activeTrip?.status === 'PLANNED'
+    && plannedPackages.length > 0
+    && plannedPackages.every((pkg) => pkg.status === 'PICKED_UP');
 
   useEffect(() => {
     loadData();
@@ -98,21 +88,34 @@ export default function CourierPortal() {
 
   useEffect(() => {
     reconnectTrackingSocketWithSession();
+  }, []);
+
+  useEffect(() => {
+    if (activeTrip?.status !== 'ACTIVE') {
+      setCurrentPosition(null);
+      setLocationMessage('Live location data unavailable · location sharing starts when a run starts.');
+      return undefined;
+    }
+
     if (!navigator.geolocation) {
       setLocationMessage('GPS is not supported by this browser.');
       return undefined;
     }
 
+    let watching = true;
     function shareLocation(position) {
+      if (!watching) return;
       const { latitude, longitude, heading, accuracy, speed } = position.coords;
       setCurrentPosition({ latitude, longitude, heading, accuracy, speed, timestamp: position.timestamp });
       sendCourierLocation(latitude, longitude).then(({ error, transport }) => {
+        if (!watching) return;
         if (error) setLocationMessage(error.message);
         else setLocationMessage(transport === 'socket' ? 'Live GPS location shared.' : 'GPS shared (socket reconnecting).');
       });
     }
 
     function reportLocationError(errorEvent) {
+      if (!watching) return;
       setLocationMessage(errorEvent.message || 'Unable to access GPS location');
     }
 
@@ -126,16 +129,20 @@ export default function CourierPortal() {
       }
     );
 
-    return () => navigator.geolocation.clearWatch(watcher);
-  }, []);
+    return () => {
+      watching = false;
+      navigator.geolocation.clearWatch(watcher);
+    };
+  }, [activeTrip?.status]);
 
-  async function changeStatus(pkg, status, reason) {
+  async function changeStatus(pkg, status) {
     if (status === 'FAILED') {
       setFailurePackage(pkg);
       setFailureReason('');
       return;
     }
     try {
+      setTripMessage('');
       await updatePackageStatus(pkg.id, status);
       await loadData();
     } catch (err) {
@@ -162,6 +169,7 @@ export default function CourierPortal() {
   async function handleStartTrip() {
     try {
       setError('');
+      setTripMessage('');
       await startTrip();
       await loadData();
     } catch (err) {
@@ -173,23 +181,17 @@ export default function CourierPortal() {
     try {
       setError('');
       await endTrip();
+      setTripMessage('Run completed. Ask the dispatcher to prepare your next run when you are ready.');
       await loadData();
     } catch (err) {
       setError(err.message);
     }
   }
 
-  const selectedPackage = packages.find((pkg) => pkg.id === selectedPackageId) || null;
+  const selectedPackage = packages.find((pkg) => pkg.id === selectedPackageId)
+    || (nextStop && packages.find((pkg) => pkg.id === nextStop.id))
+    || null;
   const selectedCoordinates = packageCoordinates(selectedPackage);
-  const tripDestinations = activeTrip
-    ? packages
-      .filter((pkg) => pkg.id !== selectedPackage?.id && packageCoordinates(pkg))
-      .map((pkg) => ({
-        id: pkg.id,
-        label: pkg.customerName,
-        ...packageCoordinates(pkg),
-      }))
-    : [];
 
   return (
     <main className="courier-shell">
@@ -212,6 +214,7 @@ export default function CourierPortal() {
       {error && (
         <div className="alert-error" role="alert">{error}</div>
       )}
+      {tripMessage && <div className="alert-success" role="status">{tripMessage}</div>}
 
       {loading ? (
         <p className="empty-state">Loading deliveries...</p>
@@ -219,7 +222,7 @@ export default function CourierPortal() {
         <>
           <section className="courier-section">
             <div className="courier-section-header">
-              <h2>Active packages ({packages.length})</h2>
+              <h2>Packages assigned to you ({packages.length})</h2>
               <button type="button" className="btn-sm btn-outline" onClick={loadData}>
                 Refresh
               </button>
@@ -255,11 +258,21 @@ export default function CourierPortal() {
                       <button
                         type="button"
                         className="btn-outline"
+                        disabled={activeTrip?.status !== 'ACTIVE' || pkg.id !== nextStop?.id}
                         onClick={() => setSelectedPackageId(pkg.id)}
                       >
                         Route
                       </button>
-                      {(NEXT_ACTIONS[pkg.status] || []).map((action) => (
+                      {(activeTrip?.status === 'PLANNED'
+                        && pkg.tripId === activeTrip.id
+                        && pkg.status === 'ASSIGNED'
+                        ? [{ status: 'PICKED_UP', label: 'Mark picked up' }]
+                        : activeTrip?.status === 'ACTIVE' && pkg.id === nextStop?.id
+                          ? [
+                            { status: 'DELIVERED', label: 'Mark delivered' },
+                            { status: 'FAILED', label: 'Report failure' },
+                          ]
+                          : []).map((action) => (
                         <button
                           type="button"
                           className={
@@ -274,6 +287,15 @@ export default function CourierPortal() {
                         </button>
                       ))}
                     </div>
+                    {pkg.status === 'ASSIGNED' && pkg.tripId !== activeTrip?.id && (
+                      <p className="courier-route-note">Waiting for the dispatcher to add this package to a run.</p>
+                    )}
+                    {activeTrip?.status === 'PLANNED' && pkg.tripId === activeTrip.id && pkg.status === 'PICKED_UP' && (
+                      <p className="courier-route-note">Picked up · waiting for the run to start.</p>
+                    )}
+                    {activeTrip?.status === 'ACTIVE' && pkg.id !== nextStop?.id && pkg.status === 'IN_TRANSIT' && (
+                      <p className="courier-route-note">Stop {pkg.stopOrder} · deliver the next stop first.</p>
+                    )}
                   </article>
                 ))}
               </div>
@@ -284,13 +306,15 @@ export default function CourierPortal() {
             <section className="courier-section">
               <div className="courier-section-header">
                 <h2>Package route</h2>
-                <button
-                  type="button"
-                  className="btn-sm btn-outline"
-                  onClick={() => setSelectedPackageId(null)}
-                >
-                  Back
-                </button>
+                {activeTrip?.status !== 'ACTIVE' && (
+                  <button
+                    type="button"
+                    className="btn-sm btn-outline"
+                    onClick={() => setSelectedPackageId(null)}
+                  >
+                    Back
+                  </button>
+                )}
               </div>
               <div className="courier-package-top">
                 <span className={`status-badge ${STATUS_BADGES[selectedPackage.status] || ''}`}>
@@ -302,19 +326,20 @@ export default function CourierPortal() {
               <p>{selectedPackage.address}, {selectedPackage.city}</p>
               <CourierRouteMap
                 currentPosition={currentPosition}
+                locationSharing={activeTrip?.status === 'ACTIVE'}
                 destination={selectedCoordinates && {
                   id: selectedPackage.id,
                   label: selectedPackage.customerName,
                   ...selectedCoordinates,
                 }}
-                otherDestinations={tripDestinations}
+                otherDestinations={[]}
                 onSelectDestination={setSelectedPackageId}
               />
               <div className="courier-actions courier-route-actions">
-                {selectedCoordinates ? (
+                {mapsDirectionsUrl(selectedPackage, selectedCoordinates) ? (
                   <a
                     className="btn-primary"
-                    href={mapsDirectionsUrl(selectedCoordinates.latitude, selectedCoordinates.longitude)}
+                    href={mapsDirectionsUrl(selectedPackage, selectedCoordinates)}
                     target="_blank"
                     rel="noreferrer"
                   >
@@ -322,7 +347,7 @@ export default function CourierPortal() {
                   </a>
                 ) : (
                   <button type="button" className="btn-primary" disabled>
-                    Navigate
+                    Address unavailable
                   </button>
                 )}
                 <a className="btn-outline" href={`tel:${selectedPackage.customerPhone}`}>
@@ -333,33 +358,35 @@ export default function CourierPortal() {
           )}
 
           <section className="courier-section">
-            <h2>Active Trip</h2>
+            <h2>Delivery Run</h2>
             {activeTrip ? (
               <div className="courier-trip-info">
-                <span>Trip ID: {activeTrip.id}</span>
-                <span>Status: {activeTrip.status}</span>
-                <span>Started: {new Date(activeTrip.startedAt).toLocaleString()}</span>
-                {activeTrip.endedAt && (
-                  <span>Ended: {new Date(activeTrip.endedAt).toLocaleString()}</span>
-                )}
+                <span>Run #{activeTrip.id}</span>
+                <span>Status: {activeTrip.status === 'PLANNED' ? 'Ready for pickup' : 'In progress'}</span>
+                {activeTrip.status === 'ACTIVE' && <span>Started: {new Date(activeTrip.startedAt).toLocaleString()}</span>}
                 <p>
-                  Packages in trip: {activeTrip.packages?.length || 0}
+                  Packages in run: {activeTrip.packages?.length || 0}
                 </p>
-                <button type="button" className="btn-outline" onClick={handleEndTrip}>
-                  End trip
-                </button>
+                {activeTrip.status === 'PLANNED' ? (
+                  <>
+                    <p>Pick up every package in this run. The stop list is fixed after you start.</p>
+                    <p>Picked up: {pickedUpCount} of {plannedPackages.length}</p>
+                    <button type="button" className="btn-primary" onClick={handleStartTrip} disabled={!canStartRun}>
+                      Start run
+                    </button>
+                  </>
+                ) : (
+                  <>
+                    <p>{nextStop ? `Next stop: ${nextStop.customerName} · stop ${nextStop.stopOrder}` : 'All stops are resolved.'}</p>
+                    <button type="button" className="btn-outline" onClick={handleEndTrip} disabled={Boolean(nextStop)}>
+                      Finish run
+                    </button>
+                  </>
+                )}
               </div>
             ) : (
               <div className="empty-state-card">
-                <p>No active trip. Pick up packages, then start a trip to put them in transit.</p>
-                <button
-                  type="button"
-                  className="btn-primary"
-                  onClick={handleStartTrip}
-                  disabled={!packages.some((pkg) => pkg.status === 'PICKED_UP')}
-                >
-                  Start trip
-                </button>
+                <p>No run has been planned yet. Your dispatcher prepares the package list before you collect and deliver it.</p>
               </div>
             )}
           </section>

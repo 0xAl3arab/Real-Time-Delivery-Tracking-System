@@ -22,7 +22,11 @@ export async function apiRequest(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    throw new Error(data.error || 'Request failed');
+    const failures = data.details?.failures;
+    const detailText = Array.isArray(failures)
+      ? failures.map((failure) => `${failure.trackingNumber || `Package ${failure.packageId}`}: ${failure.reason}`).join('; ')
+      : '';
+    throw new Error([data.error || 'Request failed', detailText].filter(Boolean).join(': '));
   }
 
   return data;

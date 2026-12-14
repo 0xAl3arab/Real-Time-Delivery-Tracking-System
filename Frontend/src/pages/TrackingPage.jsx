@@ -36,6 +36,7 @@ export default function TrackingPage() {
       setPackageInfo((current) => current?.trackingNumber === update.trackingNumber
         ? { ...current, status: update.status, updatedAt: update.updatedAt }
         : current);
+      if (update.status !== 'IN_TRANSIT') setLiveLocation(null);
     }
 
     function onLocation(update) {
@@ -149,7 +150,7 @@ export default function TrackingPage() {
                 <span>
                   {packageInfo.status === 'FAILED'
                     ? 'The courier was unable to complete this attempt.'
-                    : 'The package has been returned to the shop.'}
+                    : 'The package has been returned to the depot.'}
                 </span>
               </div>
             )}

@@ -7,7 +7,6 @@ import CouriersPage from './pages/CouriersPage';
 import FailedPackagesPage from './pages/FailedPackagesPage';
 import HistoryPage from './pages/HistoryPage';
 import LoginPage from './pages/LoginPage';
-import CourierDashboard from './pages/CourierDashboard';
 import CourierPortal from './pages/CourierPortal';
 import TrackingPage from './pages/TrackingPage';
 import PackagesPage from './pages/PackagesPage';
@@ -24,7 +23,7 @@ function App() {
             path="/courier"
             element={
               <ProtectedRoute allowedRoles={['DELIVERY']}>
-                <CourierDashboard />
+                <CourierPortal />
               </ProtectedRoute>
             }
           />
@@ -32,7 +31,7 @@ function App() {
             path="/courier/portal"
             element={
               <ProtectedRoute allowedRoles={['DELIVERY']}>
-                <CourierPortal />
+                <Navigate to="/courier" replace />
               </ProtectedRoute>
             }
           />

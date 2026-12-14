@@ -72,6 +72,22 @@ export function validateAssignInput(body) {
   };
 }
 
+export function validateCreateRunInput(body) {
+  const courierId = parsePositiveInt(body?.courierId);
+  if (!courierId) throw badRequest("Valid courierId is required");
+  return { courierId, packageIds: parsePackageIds(body?.packageIds) };
+}
+
+export function validateRunPackageList(body) {
+  return { packageIds: parsePackageIds(body?.packageIds) };
+}
+
+export function validateRunId(rawId) {
+  const runId = parsePositiveInt(rawId);
+  if (!runId) throw badRequest("Invalid run ID");
+  return runId;
+}
+
 export function validateUnassignInput(body) {
   const { packageIds } = body || {};
   return {

@@ -5,17 +5,27 @@ import { publishCourierLocation, publishPackageStatus } from "../../realtime.js"
 const ACTIVE_STATUSES = ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"];
 
 const TRANSITIONS = {
-  ASSIGNED: new Set(["PICKED_UP", "IN_TRANSIT", "FAILED"]),
-  PICKED_UP: new Set(["IN_TRANSIT", "DELIVERED", "FAILED"]),
+  ASSIGNED: new Set(["PICKED_UP"]),
+  PICKED_UP: new Set(),
   IN_TRANSIT: new Set(["DELIVERED", "FAILED"]),
 };
+
+function distanceMeters(a, b) {
+  const radians = (degrees) => (degrees * Math.PI) / 180;
+  const latDelta = radians(b.lat - a.lat);
+  const lngDelta = radians(b.lng - a.lng);
+  const haversine = Math.sin(latDelta / 2) ** 2
+    + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(lngDelta / 2) ** 2;
+  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+}
 
 export async function listCourierPackages(courierId) {
   const { rows } = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city, p.lat AS "latitude",
             p.lng AS "longitude", p.description, p.weight_kg AS "weightKg",
-            p.price AS "price", p.payment_method AS "paymentMethod", p.status, p.updated_at AS "updatedAt",
+            p.price AS "price", p.payment_method AS "paymentMethod", p.status,
+            p.trip_id AS "tripId", p.stop_order AS "stopOrder", p.updated_at AS "updatedAt",
             s.name AS "shopName", s.phone AS "shopPhone", s.address AS "shopAddress"
      FROM packages p
      JOIN shops s ON s.id = p.shop_id
@@ -30,7 +40,10 @@ export async function listCourierPackages(courierId) {
 export async function updatePackageStatus(courierId, packageId, input) {
   const updated = await withTransaction(async (client) => {
     const { rows } = await client.query(
-      "SELECT id, status, assigned_to, trip_id FROM packages WHERE id = $1 FOR UPDATE",
+      `SELECT p.id, p.status, p.assigned_to, p.trip_id,
+              t.status AS "tripStatus"
+       FROM packages p LEFT JOIN trips t ON t.id = p.trip_id
+       WHERE p.id = $1 FOR UPDATE OF p`,
       [packageId]
     );
     const pkg = rows[0];
@@ -40,6 +53,26 @@ export async function updatePackageStatus(courierId, packageId, input) {
     const allowed = TRANSITIONS[pkg.status];
     if (!allowed || !allowed.has(input.status)) {
       throw httpError(409, `Cannot change status from ${pkg.status} to ${input.status}`);
+    }
+
+    if (input.status === "PICKED_UP" && pkg.tripStatus !== "PLANNED") {
+      throw httpError(409, "This package must be included in the admin's planned run before pickup can be recorded.");
+    }
+
+    if ((input.status === "DELIVERED" || input.status === "FAILED") && pkg.tripStatus !== "ACTIVE") {
+      throw httpError(409, "This package can only be resolved while its delivery run is active.");
+    }
+
+    if (input.status === "DELIVERED" || input.status === "FAILED") {
+      const { rows: nextStops } = await client.query(
+        `SELECT id FROM packages
+         WHERE trip_id = $1 AND status = 'IN_TRANSIT'
+         ORDER BY stop_order NULLS LAST, id LIMIT 1`,
+        [pkg.trip_id]
+      );
+      if (nextStops[0]?.id !== packageId) {
+        throw httpError(409, "Complete the next stop in this run before resolving another package.");
+      }
     }
 
     await client.query(
@@ -54,20 +87,6 @@ export async function updatePackageStatus(courierId, packageId, input) {
         [packageId, courierId, input.status, input.failureReason]
       );
 
-      if (pkg.trip_id) {
-        const { rows: remaining } = await client.query(
-          `SELECT id FROM packages WHERE trip_id = $1 AND status = 'IN_TRANSIT'`,
-          [pkg.trip_id]
-        );
-        if (remaining.length === 0) {
-          await client.query(
-            `UPDATE trips
-             SET status = 'ENDED', ended_at = CURRENT_TIMESTAMP
-             WHERE id = $1 AND status = 'ACTIVE'`,
-            [pkg.trip_id]
-          );
-        }
-      }
     }
 
     const { rows: updatedRows } = await client.query(
@@ -96,8 +115,8 @@ export async function updateCourierLocation(courierId, { latitude, longitude }) 
 
   const { rows: packages } = await pool.query(
     `SELECT tracking_number AS "trackingNumber" FROM packages
-     WHERE assigned_to = $1 AND status = ANY($2::text[])`,
-    [courierId, ACTIVE_STATUSES]
+     WHERE assigned_to = $1 AND status = 'IN_TRANSIT'`,
+    [courierId]
   );
   publishCourierLocation(
     packages.map((pkg) => pkg.trackingNumber),
@@ -144,44 +163,86 @@ export async function getPackageByTrackingNumberOrId(courierId, packageId) {
 
 export async function startCourierTrip(courierId) {
   const result = await withTransaction(async (client) => {
-    const { rows: existingTrip } = await client.query(
-      `SELECT id FROM trips WHERE courier_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
+    await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [courierId]);
+    const { rows: plannedRuns } = await client.query(
+      `SELECT id FROM trips WHERE courier_id = $1 AND status = 'PLANNED' FOR UPDATE`,
       [courierId]
     );
-    if (existingTrip[0]) {
-      throw httpError(409, "You already have an active trip. Finish it before starting a new one.");
+    if (!plannedRuns[0]) throw httpError(409, "There is no run planned for you. Ask the dispatcher to prepare one.");
+
+    const runId = plannedRuns[0].id;
+    const { rows: runPackages } = await client.query(
+      `SELECT id, status, lat, lng, stop_order AS "stopOrder"
+       FROM packages WHERE trip_id = $1 AND assigned_to = $2
+       ORDER BY stop_order NULLS LAST, id FOR UPDATE`,
+      [runId, courierId]
+    );
+    if (!runPackages.length) throw httpError(409, "This run has no packages.");
+    const notPickedUp = runPackages.filter((pkg) => pkg.status !== "PICKED_UP");
+    if (notPickedUp.length) {
+      throw httpError(409, "Pick up every package in the planned run before starting it.", {
+        packageIds: notPickedUp.map((pkg) => pkg.id),
+      });
     }
 
-    const { rows: pickedPackages } = await client.query(
-      `SELECT id FROM packages
-       WHERE assigned_to = $1 AND status = 'PICKED_UP'
-       FOR UPDATE`,
+    const { rows: locationRows } = await client.query(
+      `SELECT latitude, longitude, last_location_at AS "lastLocationAt"
+       FROM delivery_profiles WHERE user_id = $1`,
       [courierId]
     );
-    if (pickedPackages.length === 0) {
-      throw httpError(409, "No picked-up packages to start a trip.");
+    const location = locationRows[0];
+    const locationIsFresh = location?.lastLocationAt
+      && Date.now() - new Date(location.lastLocationAt).getTime() <= 30 * 60 * 1000;
+    let current = locationIsFresh
+      && location.latitude !== null && location.latitude !== undefined
+      && location.longitude !== null && location.longitude !== undefined
+      && Number.isFinite(Number(location.latitude))
+      && Number.isFinite(Number(location.longitude))
+      ? { lat: Number(location.latitude), lng: Number(location.longitude) }
+      : null;
+    const remaining = [...runPackages];
+    const ordered = [];
+    while (remaining.length) {
+      let bestIndex = 0;
+      if (current) {
+        let bestDistance = Infinity;
+        remaining.forEach((pkg, index) => {
+          const distance = distanceMeters(current, { lat: Number(pkg.lat), lng: Number(pkg.lng) });
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            bestIndex = index;
+          }
+        });
+      }
+      const [next] = remaining.splice(bestIndex, 1);
+      ordered.push(next);
+      current = { lat: Number(next.lat), lng: Number(next.lng) };
     }
 
-    const tripResult = await client.query(
-      `INSERT INTO trips (courier_id, status)
-       VALUES ($1, 'ACTIVE')
-       RETURNING id, status, started_at AS "startedAt", ended_at AS "endedAt"`,
-      [courierId]
+    const orderedIds = ordered.map((pkg) => pkg.id);
+    await client.query(
+      `UPDATE trips SET status = 'ACTIVE', started_at = CURRENT_TIMESTAMP WHERE id = $1`,
+      [runId]
     );
-    const trip = tripResult.rows[0];
-
     const { rows: updatedPackages } = await client.query(
-      `UPDATE packages
-       SET status = 'IN_TRANSIT', trip_id = $1, updated_at = CURRENT_TIMESTAMP
-       WHERE id = ANY($2::int[])
-       RETURNING id, tracking_number AS "trackingNumber", customer_name AS "customerName",
-                 customer_phone AS "customerPhone", address, city, status,
-                 price AS "price", payment_method AS "paymentMethod",
-                 updated_at AS "updatedAt"`,
-      [trip.id, pickedPackages.map((pkg) => pkg.id)]
+      `WITH selected AS (
+         SELECT package_id, ordinal::int AS stop_order
+         FROM unnest($2::int[]) WITH ORDINALITY AS item(package_id, ordinal)
+       )
+       UPDATE packages p
+       SET status = 'IN_TRANSIT', stop_order = selected.stop_order, updated_at = CURRENT_TIMESTAMP
+       FROM selected WHERE p.id = selected.package_id
+       RETURNING p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
+                 p.customer_phone AS "customerPhone", p.address, p.city, p.status,
+                 p.stop_order AS "stopOrder", p.price AS "price", p.payment_method AS "paymentMethod",
+                 p.updated_at AS "updatedAt"`,
+      [runId, orderedIds]
     );
-
-    return { trip, packages: updatedPackages };
+    const { rows: tripRows } = await client.query(
+      `SELECT id, status, started_at AS "startedAt", ended_at AS "endedAt" FROM trips WHERE id = $1`,
+      [runId]
+    );
+    return { trip: tripRows[0], packages: updatedPackages.sort((a, b) => a.stopOrder - b.stopOrder) };
   });
 
   for (const pkg of result.packages) {
@@ -196,18 +257,21 @@ export async function getCourierActiveTrip(courierId) {
             u.id AS "courierId", u.name AS "courierName"
      FROM trips t
      JOIN users u ON t.courier_id = u.id
-     WHERE t.courier_id = $1 AND t.status = 'ACTIVE'`,
+     WHERE t.courier_id = $1 AND t.status IN ('PLANNED', 'ACTIVE')
+     ORDER BY t.id DESC LIMIT 1`,
     [courierId]
   );
   if (!rows[0]) return null;
 
-  // Get packages in this trip
+  // The admin-planned run and completed stops stay visible until the courier ends it.
   const { rows: packages } = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
-            p.customer_phone AS "customerPhone", p.address, p.city, p.status,
-            p.price AS "price", p.payment_method AS "paymentMethod"
+            p.customer_phone AS "customerPhone", p.address, p.city,
+            p.lat AS "latitude", p.lng AS "longitude", p.status,
+            p.stop_order AS "stopOrder", p.price AS "price", p.payment_method AS "paymentMethod"
      FROM packages p
-     WHERE p.trip_id = $1 AND p.status = 'IN_TRANSIT'`,
+     WHERE p.trip_id = $1
+     ORDER BY p.stop_order NULLS LAST, p.id`,
     [rows[0].id]
   );
 
@@ -216,22 +280,29 @@ export async function getCourierActiveTrip(courierId) {
 
 export async function endCourierTrip(courierId) {
   const trip = await withTransaction(async (client) => {
+    await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [courierId]);
     const { rows: active } = await client.query(
       `SELECT id FROM trips WHERE courier_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
       [courierId]
     );
     if (!active[0]) throw httpError(409, "No active trip");
 
-    const { rows: transitPackages } = await client.query(
-      `SELECT id FROM packages WHERE trip_id = $1 AND status = 'IN_TRANSIT'`,
+    const { rows: pendingPackages } = await client.query(
+      `SELECT id FROM packages WHERE trip_id = $1 AND status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')`,
       [active[0].id]
     );
-    if (transitPackages.length > 0) {
+    if (pendingPackages.length > 0) {
       throw httpError(
         409,
-        "Cannot end trip: there are still packages in transit. Deliver or fail them first."
+        "Cannot end the run until every package is delivered or marked failed."
       );
     }
+
+    const { rows: runPackages } = await client.query(
+      `SELECT id FROM packages WHERE trip_id = $1`,
+      [active[0].id]
+    );
+    if (!runPackages.length) throw httpError(409, "Cannot end an empty run.");
 
     const { rows } = await client.query(
       `UPDATE trips

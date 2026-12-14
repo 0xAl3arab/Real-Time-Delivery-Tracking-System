@@ -1,7 +1,10 @@
 import * as assignmentsService from "./assignments.service.js";
 import {
   validateAssignInput,
+  validateCreateRunInput,
   validateCourierPackagesParams,
+  validateRunId,
+  validateRunPackageList,
   validateUnassignedQuery,
   validateUnassignInput,
 } from "./assignments.validation.js";
@@ -33,5 +36,30 @@ export async function reassignPackages(req, res) {
 export async function listCourierPackages(req, res) {
   const filters = validateCourierPackagesParams(req.params, req.query);
   const result = await assignmentsService.listCourierPackages(filters);
+  res.json(result);
+}
+
+export async function getCourierOpenRun(req, res) {
+  const { courierId } = validateCourierPackagesParams(req.params, {});
+  const run = await assignmentsService.getCourierOpenRun(courierId);
+  res.json({ run });
+}
+
+export async function createCourierRun(req, res) {
+  const input = validateCreateRunInput(req.body);
+  const run = await assignmentsService.createCourierRun(input);
+  res.status(201).json({ run });
+}
+
+export async function replaceCourierRunPackages(req, res) {
+  const runId = validateRunId(req.params.runId);
+  const { packageIds } = validateRunPackageList(req.body);
+  const run = await assignmentsService.replaceCourierRunPackages({ runId, packageIds });
+  res.json({ run });
+}
+
+export async function cancelCourierRun(req, res) {
+  const runId = validateRunId(req.params.runId);
+  const result = await assignmentsService.cancelCourierRun(runId);
   res.json(result);
 }
