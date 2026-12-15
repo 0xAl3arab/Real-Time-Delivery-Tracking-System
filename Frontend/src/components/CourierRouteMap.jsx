@@ -647,7 +647,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
       </div>
       {locationMessage && <p className="courier-route-note">{locationMessage}</p>}
       {otherDestinations.length > 0 && (
-        <div className="courier-route-stops" aria-label="Other trip stops">
+        <div className="courier-route-stops" aria-label="Other run stops">
           {otherDestinations.map((stop) => (
             <button type="button" key={stop.id} onClick={() => onSelectDestination?.(stop.id)}>{stop.label || stop.customerName || 'Other stop'}</button>
           ))}

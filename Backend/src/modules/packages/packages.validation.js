@@ -12,7 +12,13 @@ function parseCoordinate(value, min, max, label) {
   if (value === null) return null;
 
   const num = Number(value);
-  if (typeof value === "boolean" || !Number.isFinite(num) || num < min || num > max) {
+  if (
+    typeof value === "boolean" ||
+    (typeof value === "string" && !value.trim()) ||
+    !Number.isFinite(num) ||
+    num < min ||
+    num > max
+  ) {
     throw badRequest(`${label} must be a number between ${min} and ${max}`);
   }
   return num;

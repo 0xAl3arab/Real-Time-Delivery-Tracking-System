@@ -3,8 +3,6 @@ import { getCouriers } from '../api/couriersApi';
 import {
   getDeliveryHistory,
   getDeliveryHistoryExportUrl,
-  getShopSettlements,
-  getShopSettlementsExportUrl,
 } from '../api/dashboardApi';
 import { getPackageHistory } from '../api/packagesApi';
 import { getShops } from '../api/shopsApi';
@@ -20,7 +18,6 @@ function getStatusBadgeClass(status) {
 
 export default function HistoryPage() {
   const [packages, setPackages] = useState([]);
-  const [settlements, setSettlements] = useState([]);
   const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
   const [shops, setShops] = useState([]);
   const [couriers, setCouriers] = useState([]);
@@ -53,24 +50,17 @@ export default function HistoryPage() {
     try {
       setLoading(true);
       setError('');
-      const [historyData, settlementsData] = await Promise.all([
-        getDeliveryHistory({
-          status: status || undefined,
-          shopId: shopId || undefined,
-          courierId: courierId || undefined,
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
-          page: targetPage,
-          limit: 10,
-        }),
-        getShopSettlements({
-          startDate: startDate || undefined,
-          endDate: endDate || undefined,
-        }),
-      ]);
+      const historyData = await getDeliveryHistory({
+        status: status || undefined,
+        shopId: shopId || undefined,
+        courierId: courierId || undefined,
+        startDate: startDate || undefined,
+        endDate: endDate || undefined,
+        page: targetPage,
+        limit: 10,
+      });
       setPackages(historyData.packages);
       setPagination(historyData.pagination);
-      setSettlements(settlementsData.settlements);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -104,15 +94,10 @@ export default function HistoryPage() {
     endDate: endDate || undefined,
   });
 
-  const settlementsCsvUrl = getShopSettlementsExportUrl({
-    startDate: startDate || undefined,
-    endDate: endDate || undefined,
-  });
-
   return (
     <AdminLayout
-      title="Delivery History & Exports"
-      subtitle="Completed, failed, and returned packages with CSV/PDF export and shop settlements."
+      title="Delivery History"
+      subtitle="Review completed, failed, and returned deliveries. Export or print the results."
     >
       {error && <div className="alert-error">{error}</div>}
 
@@ -257,46 +242,6 @@ export default function HistoryPage() {
         />
       </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2>Shop Settlement Summary</h2>
-          <div className="filter-bar no-print">
-            <a href={settlementsCsvUrl} className="btn-sm btn-outline btn-link">
-              Export Settlements CSV
-            </a>
-          </div>
-        </div>
-        <div className="table-wrap">
-          {settlements.length === 0 ? (
-            <p className="empty-state">
-              No delivered packages in this date range.
-            </p>
-          ) : (
-            <table>
-              <thead>
-                <tr>
-                  <th>Shop</th>
-                  <th>Phone</th>
-                  <th>Delivered Packages</th>
-                  <th>Product Price Total</th>
-                  <th>COD Collected Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                {settlements.map((s) => (
-                  <tr key={s.shopId}>
-                    <td>{s.shopName}</td>
-                    <td>{s.shopPhone || '—'}</td>
-                    <td>{s.deliveredCount}</td>
-                    <td className="mono">{s.totalProductPrice.toFixed(2)}</td>
-                    <td className="mono">{s.totalCodCollected.toFixed(2)}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          )}
-        </div>
-      </section>
     </AdminLayout>
   );
 }

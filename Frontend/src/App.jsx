@@ -30,7 +30,7 @@ const PAGE_TITLES = {
 };
 
 function PageTitle() {
-  const { pathname } = useLocation();
+  const { pathname } = useLocation(); 
 
   useEffect(() => {
     const pageTitle = PAGE_TITLES[pathname] || 'Page Not Found';

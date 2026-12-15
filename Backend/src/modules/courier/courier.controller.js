@@ -40,19 +40,19 @@ export async function listMyHistory(req, res) {
   res.json({ attempts });
 }
 
-export async function startTrip(req, res) {
-  const result = await service.startCourierTrip(req.user.id);
-  res.json({ trip: result.trip, packages: result.packages });
+export async function startRun(req, res) {
+  const result = await service.startCourierRun(req.user.id);
+  res.json({ trip: result.run, packages: result.packages });
 }
 
-export async function getMyTrip(req, res) {
-  const trip = await service.getCourierActiveTrip(req.user.id);
-  res.json({ trip: trip || null });
+export async function getMyRun(req, res) {
+  const run = await service.getCourierCurrentRun(req.user.id);
+  res.json({ trip: run || null });
 }
 
-export async function endTrip(req, res) {
-  const result = await service.endCourierTrip(req.user.id);
-  res.json({ trip: result.trip });
+export async function endRun(req, res) {
+  const result = await service.endCourierRun(req.user.id);
+  res.json({ trip: result.run });
 }
 
 export async function confirmDelivered(req, res) {

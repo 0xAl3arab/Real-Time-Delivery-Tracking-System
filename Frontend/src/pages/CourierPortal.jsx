@@ -1,14 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
 import {
-  endTrip,
+  endRun,
   getMyHistory,
   getMyPackages,
-  getMyTrip,
+  getMyRun,
   sendCourierLocation,
-  startTrip,
+  startRun,
   updatePackageStatus,
 } from '../api/courierApi';
 import CourierRouteMap from '../components/CourierRouteMap';
+import Pagination from '../components/Pagination';
 import { useAuth } from '../context/AuthContext';
 import { reconnectTrackingSocketWithSession } from '../realtime';
 
@@ -47,18 +48,18 @@ const STATUS_BADGES = {
   FAILED: 'status-failed',
 };
 
-function getPackageActions(pkg, activeTrip) {
+function getPackageActions(pkg, currentRun) {
   if (
-    activeTrip?.status === 'PLANNED'
-    && pkg.tripId === activeTrip.id
+    currentRun?.status === 'PLANNED'
+    && pkg.tripId === currentRun.id
     && pkg.status === 'ASSIGNED'
   ) {
     return [{ status: 'PICKED_UP', label: 'Mark picked up' }];
   }
 
   if (
-    activeTrip?.status === 'ACTIVE'
-    && pkg.tripId === activeTrip.id
+    currentRun?.status === 'ACTIVE'
+    && pkg.tripId === currentRun.id
     && pkg.status === 'IN_TRANSIT'
   ) {
     return [
@@ -70,8 +71,8 @@ function getPackageActions(pkg, activeTrip) {
   return [];
 }
 
-function CourierPackageCard({ pkg, activeTrip, selectedPackageId, onSelectPackage, onChangeStatus }) {
-  const isInRun = pkg.tripId === activeTrip?.id;
+function CourierPackageCard({ pkg, currentRun, selectedPackageId, onSelectPackage, onChangeStatus }) {
+  const isInRun = pkg.tripId === currentRun?.id;
   const isSelected = selectedPackageId === pkg.id;
 
   return (
@@ -86,21 +87,21 @@ function CourierPackageCard({ pkg, activeTrip, selectedPackageId, onSelectPackag
       <p>{pkg.address}, {pkg.city}</p>
       {pkg.shopName && <p className="courier-shop">From {pkg.shopName}</p>}
       <div className="courier-package-meta">
-        <span>Price: <strong>{Number(pkg.price).toFixed(2)}</strong></span>
+        <span>Amount to collect: <strong>{Number(pkg.price).toFixed(2)}</strong></span>
         <a href={`tel:${pkg.customerPhone}`}>{pkg.customerPhone}</a>
       </div>
-      {pkg.paymentMethod === 'COD' && <p>COD Payment</p>}
+      {pkg.paymentMethod === 'COD' && <p>Cash on delivery</p>}
       <div className="courier-actions">
         <button
           type="button"
           className={isSelected ? 'btn-primary' : 'btn-outline'}
-          disabled={activeTrip?.status !== 'ACTIVE' || !isInRun || pkg.status !== 'IN_TRANSIT'}
+          disabled={currentRun?.status !== 'ACTIVE' || !isInRun || pkg.status !== 'IN_TRANSIT'}
           aria-pressed={isSelected}
           onClick={() => onSelectPackage(pkg.id)}
         >
           {isSelected ? 'Viewing route' : 'Route'}
         </button>
-        {getPackageActions(pkg, activeTrip).map((action) => (
+        {getPackageActions(pkg, currentRun).map((action) => (
           <button
             type="button"
             className={action.status === 'FAILED' ? 'btn-danger' : 'btn-primary'}
@@ -114,10 +115,10 @@ function CourierPackageCard({ pkg, activeTrip, selectedPackageId, onSelectPackag
       {pkg.status === 'ASSIGNED' && !isInRun && (
         <p className="courier-route-note">Waiting for the dispatcher to add this package to a run.</p>
       )}
-      {activeTrip?.status === 'PLANNED' && isInRun && pkg.status === 'PICKED_UP' && (
+      {currentRun?.status === 'PLANNED' && isInRun && pkg.status === 'PICKED_UP' && (
         <p className="courier-route-note">Picked up · waiting for the run to start.</p>
       )}
-      {activeTrip?.status === 'ACTIVE' && isInRun && pkg.status === 'IN_TRANSIT' && (
+      {currentRun?.status === 'ACTIVE' && isInRun && pkg.status === 'IN_TRANSIT' && (
         <p className="courier-route-note">In this run · choose Route when you are ready to deliver it.</p>
       )}
     </article>
@@ -134,21 +135,23 @@ export default function CourierPortal() {
   const [currentPosition, setCurrentPosition] = useState(null);
   const [failurePackage, setFailurePackage] = useState(null);
   const [failureReason, setFailureReason] = useState('');
-  const [activeTrip, setActiveTrip] = useState(null);
+  const [currentRun, setCurrentRun] = useState(null);
   const [selectedPackageId, setSelectedPackageId] = useState(null);
-  const [tripMessage, setTripMessage] = useState('');
+  const [runMessage, setRunMessage] = useState('');
+  const [currentRunPackagePage, setCurrentRunPackagePage] = useState(1);
+  const [historyPage, setHistoryPage] = useState(1);
 
   async function loadData() {
     try {
       setError('');
-      const [packageData, historyData, tripData] = await Promise.all([
+      const [packageData, historyData, runData] = await Promise.all([
         getMyPackages(),
         getMyHistory(),
-        getMyTrip(),
+        getMyRun(),
       ]);
       setPackages(packageData.packages);
       setHistory(historyData.attempts);
-      setActiveTrip(tripData.trip);
+      setCurrentRun(runData.run);
     } catch (err) {
       setError(err.message);
     } finally {
@@ -156,17 +159,24 @@ export default function CourierPortal() {
     }
   }
 
-  const plannedPackages = activeTrip?.packages || [];
-  const remainingPackages = plannedPackages.filter((pkg) => pkg.status === 'IN_TRANSIT');
-  const pickedUpCount = plannedPackages.filter((pkg) => pkg.status === 'PICKED_UP').length;
-  const runPackages = plannedPackages.map((runPackage) => {
+  const currentRunPackages = currentRun?.packages || [];
+  const remainingPackages = currentRunPackages.filter((pkg) => pkg.status === 'IN_TRANSIT');
+  const failedPackages = currentRunPackages.filter((pkg) => pkg.status === 'FAILED');
+  const unresolvedPackages = currentRunPackages.filter((pkg) =>
+    ['ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED'].includes(pkg.status)
+  );
+  const pickedUpCount = currentRunPackages.filter((pkg) => pkg.status === 'PICKED_UP').length;
+  const packagesInCurrentRun = currentRunPackages.map((runPackage) => {
     const assignedPackage = packages.find((pkg) => pkg.id === runPackage.id);
-    return { ...assignedPackage, ...runPackage, tripId: activeTrip.id };
+    return { ...assignedPackage, ...runPackage, tripId: currentRun.id };
   });
-  const otherPackages = packages.filter((pkg) => pkg.tripId !== activeTrip?.id);
-  const canStartRun = activeTrip?.status === 'PLANNED'
-    && plannedPackages.length > 0
-    && plannedPackages.every((pkg) => pkg.status === 'PICKED_UP');
+  const otherPackages = packages.filter((pkg) => pkg.tripId !== currentRun?.id);
+  const canStartRun = currentRun?.status === 'PLANNED'
+    && currentRunPackages.length > 0
+    && currentRunPackages.every((pkg) => pkg.status === 'PICKED_UP');
+  const pageSize = 10;
+  const visibleCurrentRunPackages = packagesInCurrentRun.slice((currentRunPackagePage - 1) * pageSize, currentRunPackagePage * pageSize);
+  const visibleHistory = history.slice((historyPage - 1) * pageSize, historyPage * pageSize);
 
   useEffect(() => {
     loadData();
@@ -179,7 +189,7 @@ export default function CourierPortal() {
   }, []);
 
   useEffect(() => {
-    if (activeTrip?.status !== 'ACTIVE') {
+    if (currentRun?.status !== 'ACTIVE') {
       setCurrentPosition(null);
       setLocationMessage('Live location data unavailable · location sharing starts when a run starts.');
       return undefined;
@@ -221,7 +231,7 @@ export default function CourierPortal() {
       watching = false;
       navigator.geolocation.clearWatch(watcher);
     };
-  }, [activeTrip?.status]);
+  }, [currentRun?.status]);
 
   async function changeStatus(pkg, status) {
     if (status === 'FAILED') {
@@ -230,7 +240,7 @@ export default function CourierPortal() {
       return;
     }
     try {
-      setTripMessage('');
+      setRunMessage('');
       await updatePackageStatus(pkg.id, status);
       setSelectedPackageId(null);
       await loadData();
@@ -256,30 +266,30 @@ export default function CourierPortal() {
     }
   }
 
-  async function handleStartTrip() {
+  async function handleStartRun() {
     try {
       setError('');
-      setTripMessage('');
-      await startTrip();
+      setRunMessage('');
+      await startRun();
       await loadData();
     } catch (err) {
       setError(err.message);
     }
   }
 
-  async function handleEndTrip() {
+  async function handleEndRun() {
     try {
       setError('');
-      await endTrip();
+      await endRun();
       setSelectedPackageId(null);
-      setTripMessage('Run completed. Ask the dispatcher to prepare your next run when you are ready.');
+      setRunMessage('Run completed. Ask the dispatcher to prepare your next run when you are ready.');
       await loadData();
     } catch (err) {
       setError(err.message);
     }
   }
 
-  const selectedPackage = activeTrip?.status === 'ACTIVE'
+  const selectedPackage = currentRun?.status === 'ACTIVE'
     ? remainingPackages.find((pkg) => pkg.id === selectedPackageId) || null
     : null;
   const selectedCoordinates = packageCoordinates(selectedPackage);
@@ -287,7 +297,7 @@ export default function CourierPortal() {
   const mapDestinations = useMemo(
     () => {
       const destinations = [];
-      for (const pkg of plannedPackages) {
+      for (const pkg of currentRunPackages) {
         if (pkg.status !== 'IN_TRANSIT' || pkg.id === selectedPackageId) continue;
 
         const coordinates = packageCoordinates(pkg);
@@ -297,7 +307,7 @@ export default function CourierPortal() {
       }
       return destinations;
     },
-    [plannedPackages, selectedPackageId]
+    [currentRunPackages, selectedPackageId]
   );
 
   return (
@@ -321,20 +331,20 @@ export default function CourierPortal() {
       {error && (
         <div className="alert-error" role="alert">{error}</div>
       )}
-      {tripMessage && <div className="alert-success" role="status">{tripMessage}</div>}
+      {runMessage && <div className="alert-success" role="status">{runMessage}</div>}
 
       {loading ? (
         <p className="empty-state">Loading deliveries...</p>
       ) : (
         <>
-          {activeTrip ? (
+          {currentRun ? (
             <>
               <section className="courier-section">
                 <div className="courier-section-header">
                   <div>
-                    <h2>Current delivery run · #{activeTrip.id}</h2>
+                    <h2>Current delivery run · #{currentRun.id}</h2>
                     <p className="page-subtitle">
-                      {activeTrip.status === 'PLANNED'
+                      {currentRun.status === 'PLANNED'
                         ? 'These packages are grouped for your next delivery session.'
                         : 'Deliver any package in this group, in the order you choose.'}
                     </p>
@@ -343,49 +353,80 @@ export default function CourierPortal() {
                     Refresh
                   </button>
                 </div>
-                <div className="courier-trip-info">
-                  <strong>{activeTrip.status === 'PLANNED' ? 'Ready for pickup' : 'Deliveries in progress'}</strong>
-                  <span>{plannedPackages.length} packages in this run</span>
-                  {activeTrip.status === 'PLANNED' ? (
-                    <>
-                      <p>Pick up every package below. Starting the run begins live location sharing.</p>
-                      <p>Picked up: {pickedUpCount} of {plannedPackages.length}</p>
-                      <button type="button" className="btn-primary" onClick={handleStartTrip} disabled={!canStartRun}>
-                        Start deliveries
-                      </button>
-                    </>
+                <div className="courier-run-info">
+                  <div className="courier-run-summary">
+                    <span className={`status-badge ${currentRun.status === 'PLANNED' ? 'status-assigned' : 'status-in-transit'}`}>
+                      {currentRun.status === 'PLANNED' ? 'Ready' : 'In progress'}
+                    </span>
+                    <span>{currentRunPackages.length} deliveries</span>
+                    {currentRun.status === 'PLANNED' && <span>{pickedUpCount}/{currentRunPackages.length} picked up</span>}
+                    {currentRun.status === 'ACTIVE' && <span>{remainingPackages.length} remaining</span>}
+                  </div>
+                  {currentRun.status === 'PLANNED' ? (
+                    <button type="button" className="btn-primary" onClick={handleStartRun} disabled={!canStartRun}>
+                      Start deliveries
+                    </button>
                   ) : (
-                    <>
-                      <p>{remainingPackages.length} of {plannedPackages.length} packages left to deliver.</p>
-                      <p>Started: {new Date(activeTrip.startedAt).toLocaleString()}</p>
-                      {remainingPackages.length > 0 && (
-                        <p>Finish the run after every package is delivered or marked failed.</p>
-                      )}
-                      <button type="button" className="btn-outline" onClick={handleEndTrip} disabled={remainingPackages.length > 0}>
-                        Finish delivery run
-                      </button>
-                    </>
+                    <button type="button" className="btn-outline" onClick={handleEndRun} disabled={unresolvedPackages.length > 0}>
+                      Finish run
+                    </button>
                   )}
                 </div>
+                {failedPackages.length > 0 && (
+                  <p className="courier-route-note">
+                    A failed package needs a retry or return decision before this run can finish.
+                  </p>
+                )}
               </section>
 
               <section className="courier-section">
                 <div className="courier-section-header">
-                  <h2>Packages in this run ({runPackages.length})</h2>
+                  <h2>Packages in this run ({packagesInCurrentRun.length})</h2>
                 </div>
-                {runPackages.length > 0 ? (
-                  <div className="courier-package-list">
-                    {runPackages.map((pkg) => (
-                      <CourierPackageCard
-                        key={pkg.id}
-                        pkg={pkg}
-                        activeTrip={activeTrip}
-                        selectedPackageId={selectedPackageId}
-                        onSelectPackage={setSelectedPackageId}
-                        onChangeStatus={changeStatus}
-                      />
-                    ))}
-                  </div>
+                {packagesInCurrentRun.length > 0 ? (
+                  <>
+                    <div className="table-wrap">
+                      <table>
+                        <thead>
+                          <tr><th>Tracking #</th><th>Customer</th><th>City</th><th>Status</th><th>Actions</th></tr>
+                        </thead>
+                        <tbody>
+                          {visibleCurrentRunPackages.map((pkg) => (
+                            <tr key={pkg.id}>
+                              <td className="mono">{pkg.trackingNumber}</td>
+                              <td>{pkg.customerName}</td>
+                              <td>{pkg.city}</td>
+                              <td><span className={`status-badge ${STATUS_BADGES[pkg.status] || ''}`}>{pkg.status}</span></td>
+                              <td>
+                                <div className="row-actions">
+                                  {currentRun.status === 'ACTIVE' && pkg.status === 'IN_TRANSIT' && (
+                                    <button type="button" className="btn-sm btn-outline" onClick={() => setSelectedPackageId(pkg.id)}>
+                                      {selectedPackageId === pkg.id ? 'Route selected' : 'Route'}
+                                    </button>
+                                  )}
+                                  {getPackageActions(pkg, currentRun).map((action) => (
+                                    <button
+                                      type="button"
+                                      className={action.status === 'FAILED' ? 'btn-sm btn-danger-outline' : 'btn-sm btn-primary'}
+                                      key={action.status}
+                                      onClick={() => changeStatus(pkg, action.status)}
+                                    >
+                                      {action.label}
+                                    </button>
+                                  ))}
+                                </div>
+                              </td>
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                    <Pagination
+                      page={currentRunPackagePage}
+                      totalPages={Math.max(1, Math.ceil(packagesInCurrentRun.length / pageSize))}
+                      onPageChange={setCurrentRunPackagePage}
+                    />
+                  </>
                 ) : (
                   <div className="empty-state-card">No active packages are assigned to this run.</div>
                 )}
@@ -416,7 +457,7 @@ export default function CourierPortal() {
                   <CourierPackageCard
                     key={pkg.id}
                     pkg={pkg}
-                    activeTrip={activeTrip}
+                    currentRun={currentRun}
                     selectedPackageId={selectedPackageId}
                     onSelectPackage={setSelectedPackageId}
                     onChangeStatus={changeStatus}
@@ -426,7 +467,7 @@ export default function CourierPortal() {
             </section>
           )}
 
-          {activeTrip?.status === 'ACTIVE' && (
+          {currentRun?.status === 'ACTIVE' && (
             <section className="courier-section">
               <div className="courier-section-header">
                 <h2>{selectedPackage ? 'Package route' : 'Run map'}</h2>
@@ -481,31 +522,41 @@ export default function CourierPortal() {
           )}
 
           <section className="courier-section">
-            <h2>Delivery History</h2>
+            <div className="courier-section-header">
+              <div>
+                <h2>Delivery History ({history.length})</h2>
+                <p className="page-subtitle">Each attempt is linked to the run it was made in.</p>
+              </div>
+            </div>
             {history.length === 0 ? (
               <div className="empty-state-card">No delivery attempts yet.</div>
             ) : (
-              <div className="courier-history">
-                {history.map((attempt) => (
-                  <div className="courier-history-row" key={attempt.id}>
-                    <span className={`status-badge ${STATUS_BADGES[attempt.result] || ''}`}>
-                      {attempt.result}
-                    </span>
-                    <div>
-                      <strong>{attempt.trackingNumber}</strong>
-                      <span>
-                        {attempt.customerName} — {attempt.city}
-                      </span>
-                      {attempt.failureReason && (
-                        <span>Reason: {attempt.failureReason}</span>
-                      )}
-                    </div>
-                    <time>
-                      {new Date(attempt.attemptedAt).toLocaleString()}
-                    </time>
-                  </div>
-                ))}
-              </div>
+              <>
+                <div className="table-wrap">
+                  <table>
+                    <thead>
+                      <tr><th>Date</th><th>Tracking #</th><th>Customer</th><th>Run</th><th>Result</th><th>Failure reason</th></tr>
+                    </thead>
+                    <tbody>
+                      {visibleHistory.map((attempt) => (
+                        <tr key={attempt.id}>
+                          <td>{new Date(attempt.attemptedAt).toLocaleString()}</td>
+                          <td className="mono">{attempt.trackingNumber}</td>
+                          <td>{attempt.customerName} · {attempt.city}</td>
+                          <td>{attempt.runId ? `Run #${attempt.runId}` : 'Run unavailable'}</td>
+                          <td><span className={`status-badge ${STATUS_BADGES[attempt.result] || ''}`}>{attempt.result}</span></td>
+                          <td>{attempt.failureReason || '—'}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+                <Pagination
+                  page={historyPage}
+                  totalPages={Math.max(1, Math.ceil(history.length / pageSize))}
+                  onPageChange={setHistoryPage}
+                />
+              </>
             )}
           </section>
 

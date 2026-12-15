@@ -15,11 +15,3 @@ export function getCashSummary(filters = {}) {
 export function getDeliveryHistoryExportUrl(filters = {}) {
   return `/api/dashboard/history/export${toQueryString(filters)}`;
 }
-
-export function getShopSettlements(filters = {}) {
-  return apiRequest(`/dashboard/shop-settlements${toQueryString(filters)}`);
-}
-
-export function getShopSettlementsExportUrl(filters = {}) {
-  return `/api/dashboard/shop-settlements/export${toQueryString(filters)}`;
-}

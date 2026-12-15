@@ -10,9 +10,9 @@ router.get("/me/packages/:id", controller.getMyPackage);
 router.patch("/packages/:id/status", controller.updatePackageStatus);
 router.put("/location", controller.updateLocation);
 router.get("/me/history", controller.listMyHistory);
-router.post("/trips/start", controller.startTrip);
-router.get("/trips/me", controller.getMyTrip);
-router.post("/trips/end", controller.endTrip);
+router.post("/trips/start", controller.startRun);
+router.get("/trips/me", controller.getMyRun);
+router.post("/trips/end", controller.endRun);
 router.post("/deliveries/confirm", controller.confirmDelivered);
 router.post("/deliveries/report-failed", controller.reportFailed);
 

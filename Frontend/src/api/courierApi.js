@@ -41,18 +41,20 @@ export function getMyHistory() {
   return apiRequest('/courier/me/history');
 }
 
-export function getMyTrip() {
-  return apiRequest('/courier/trips/me');
+export function getMyRun() {
+  return apiRequest('/courier/trips/me').then(({ trip, ...data }) => ({ ...data, run: trip }));
 }
 
-export function startTrip() {
-  return apiRequest('/courier/trips/start', { method: 'POST' });
+export function startRun() {
+  return apiRequest('/courier/trips/start', { method: 'POST' })
+    .then(({ trip, ...data }) => ({ ...data, run: trip }));
 }
 
-export function endTrip() {
-  return apiRequest('/courier/trips/end', { method: 'POST' });
+export function endRun() {
+  return apiRequest('/courier/trips/end', { method: 'POST' })
+    .then(({ trip, ...data }) => ({ ...data, run: trip }));
 }
 
-export function trackPackage(trackingNumber) {
+export function getPublicTrackingInfo(trackingNumber) {
   return apiRequest(`/tracking/${encodeURIComponent(trackingNumber.trim())}`);
 }

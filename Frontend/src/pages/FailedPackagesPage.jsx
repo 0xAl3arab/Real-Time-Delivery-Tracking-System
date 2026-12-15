@@ -73,7 +73,7 @@ export default function FailedPackagesPage() {
     setMessage('');
     try {
       await retryPackage(pkg.id);
-      setMessage(`Package ${pkg.trackingNumber} is assigned to its current courier for another run.`);
+      setMessage(`Package ${pkg.trackingNumber} is back in its current run for another delivery attempt.`);
       await loadFailed(page);
     } catch (err) {
       setError(err.message);

@@ -117,15 +117,15 @@ export async function updateCourierStatus(id, isActive) {
         `Cannot deactivate courier with ${pkgRows[0].count} active package(s) in ASSIGNED, PICKED_UP, or IN_TRANSIT`
       );
     }
-    // Check for active trip
-    const { rows: tripRows } = await pool.query(
+    // Check for an active run.
+    const { rows: runRows } = await pool.query(
       `SELECT COUNT(*)::int AS count FROM trips WHERE courier_id = $1 AND status = 'ACTIVE'`,
       [id]
     );
-    if (tripRows[0].count > 0) {
+    if (runRows[0].count > 0) {
       throw httpError(
         409,
-        `Cannot deactivate courier with an active trip`
+        `Cannot deactivate a courier with an active run`
       );
     }
   }

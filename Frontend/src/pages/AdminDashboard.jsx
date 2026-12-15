@@ -104,7 +104,7 @@ export default function AdminDashboard() {
               </span>
             </div>
             <div className="stat-card">
-              <span className="stat-label">COD Cash Collected</span>
+              <span className="stat-label">COD Collected</span>
               <span className="stat-value">
                 {Number(stats.totalCashCollected || 0).toFixed(2)}
               </span>

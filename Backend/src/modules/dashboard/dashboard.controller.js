@@ -34,21 +34,3 @@ export async function exportHistoryCsv(req, res) {
   );
   res.send(csv);
 }
-
-export async function getShopSettlements(req, res) {
-  const dateRange = validateDateRangeQuery(req.query);
-  const settlements = await dashboardService.getShopSettlements(dateRange);
-  res.json({ settlements });
-}
-
-export async function exportShopSettlementsCsv(req, res) {
-  const dateRange = validateDateRangeQuery(req.query);
-  const csv = await dashboardService.exportShopSettlementsCsv(dateRange);
-
-  res.setHeader("Content-Type", "text/csv; charset=utf-8");
-  res.setHeader(
-    "Content-Disposition",
-    'attachment; filename="shop-settlements.csv"'
-  );
-  res.send(csv);
-}

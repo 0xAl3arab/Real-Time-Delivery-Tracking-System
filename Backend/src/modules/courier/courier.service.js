@@ -51,7 +51,7 @@ export async function updatePackageStatus(courierId, packageId, input) {
     }
 
     if (input.status === "PICKED_UP" && pkg.tripStatus !== "PLANNED") {
-      throw httpError(409, "This package must be included in the admin's planned run before pickup can be recorded.");
+      throw httpError(409, "This package must be in a planned run before pickup can be recorded.");
     }
 
     if (isDeliveryOutcome(input.status) && pkg.tripStatus !== "ACTIVE") {
@@ -65,9 +65,9 @@ export async function updatePackageStatus(courierId, packageId, input) {
 
     if (isDeliveryOutcome(input.status)) {
       await client.query(
-        `INSERT INTO delivery_attempts (package_id, driver_id, result, failure_reason)
-         VALUES ($1, $2, $3, $4)`,
-        [packageId, courierId, input.status, input.failureReason]
+        `INSERT INTO delivery_attempts (package_id, driver_id, trip_id, result, failure_reason)
+         VALUES ($1, $2, $3, $4, $5)`,
+        [packageId, courierId, pkg.trip_id, input.status, input.failureReason]
       );
 
     }
@@ -115,12 +115,13 @@ export async function updateCourierLocation(courierId, { latitude, longitude }) 
 
 export async function listCourierHistory(courierId) {
   const { rows } = await pool.query(
-    `SELECT da.id, da.result, da.failure_reason AS "failureReason", da.attempted_at AS "attemptedAt",
+    `SELECT da.id, da.result, da.trip_id AS "tripId", da.failure_reason AS "failureReason", da.attempted_at AS "attemptedAt",
             p.id AS "packageId", p.tracking_number AS "trackingNumber",
             p.customer_name AS "customerName", p.address, p.city,
-            p.price AS "price"
+            p.price AS "price", t.id AS "runId"
      FROM delivery_attempts da
      JOIN packages p ON p.id = da.package_id
+     LEFT JOIN trips t ON t.id = da.trip_id
      WHERE da.driver_id = $1
      ORDER BY da.attempted_at DESC LIMIT 100`,
     [courierId]
@@ -144,7 +145,7 @@ export async function getPackageByTrackingNumberOrId(courierId, packageId) {
   return rows[0];
 }
 
-export async function startCourierTrip(courierId) {
+export async function startCourierRun(courierId) {
   const result = await withTransaction(async (client) => {
     await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [courierId]);
     const { rows: plannedRuns } = await client.query(
@@ -183,11 +184,11 @@ export async function startCourierTrip(courierId) {
                  p.updated_at AS "updatedAt"`,
       [packageIds]
     );
-    const { rows: tripRows } = await client.query(
+    const { rows: runRows } = await client.query(
       `SELECT id, status, started_at AS "startedAt", ended_at AS "endedAt" FROM trips WHERE id = $1`,
       [runId]
     );
-    return { trip: tripRows[0], packages: updatedPackages };
+    return { run: runRows[0], packages: updatedPackages };
   });
 
   for (const pkg of result.packages) {
@@ -196,7 +197,7 @@ export async function startCourierTrip(courierId) {
   return result;
 }
 
-export async function getCourierActiveTrip(courierId) {
+export async function getCourierCurrentRun(courierId) {
   const { rows } = await pool.query(
     `SELECT t.id, t.status, t.started_at AS "startedAt", t.ended_at AS "endedAt",
             u.id AS "courierId", u.name AS "courierName"
@@ -208,7 +209,7 @@ export async function getCourierActiveTrip(courierId) {
   );
   if (!rows[0]) return null;
 
-  // The admin-planned run and completed stops stay visible until the courier ends it.
+  // The run planned by an admin and its completed stops stay visible until it ends.
   const { rows: packages } = await pool.query(
     `SELECT p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
             p.customer_phone AS "customerPhone", p.address, p.city,
@@ -223,23 +224,24 @@ export async function getCourierActiveTrip(courierId) {
   return { ...rows[0], packages };
 }
 
-export async function endCourierTrip(courierId) {
-  const trip = await withTransaction(async (client) => {
+export async function endCourierRun(courierId) {
+  const run = await withTransaction(async (client) => {
     await client.query(`SELECT id FROM users WHERE id = $1 FOR UPDATE`, [courierId]);
     const { rows: active } = await client.query(
       `SELECT id FROM trips WHERE courier_id = $1 AND status = 'ACTIVE' FOR UPDATE`,
       [courierId]
     );
-    if (!active[0]) throw httpError(409, "No active trip");
+    if (!active[0]) throw httpError(409, "No active run");
 
     const { rows: pendingPackages } = await client.query(
-      `SELECT id FROM packages WHERE trip_id = $1 AND status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT')`,
+      `SELECT id FROM packages
+       WHERE trip_id = $1 AND status IN ('ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'FAILED')`,
       [active[0].id]
     );
     if (pendingPackages.length > 0) {
       throw httpError(
         409,
-        "Cannot end the run until every package is delivered or marked failed."
+        "Cannot end the run while packages are undelivered or awaiting a retry or return decision."
       );
     }
 
@@ -259,7 +261,7 @@ export async function endCourierTrip(courierId) {
     return rows[0];
   });
 
-  return { trip };
+  return { run };
 }
 
 async function findAssignedPackageId(courierId, trackingNumber) {

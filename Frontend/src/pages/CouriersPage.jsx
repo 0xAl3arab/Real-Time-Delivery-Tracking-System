@@ -402,7 +402,7 @@ export default function CouriersPage() {
                             className="btn-sm btn-outline"
                             onClick={() => handleViewActivePackages(courier)}
                           >
-                            Active
+                            Active packages
                           </button>
                           <button
                             type="button"

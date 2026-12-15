@@ -54,8 +54,9 @@ async function checkBatchPackages(client, packageIds, expectedStatus) {
   );
 
   const failures = [];
+  const packagesById = new Map(rows.map((pkg) => [pkg.id, pkg]));
   for (const id of packageIds) {
-    const pkg = rows.find((item) => item.id === id);
+    const pkg = packagesById.get(id);
     if (!pkg) {
       failures.push({ packageId: id, reason: "Package not found" });
     } else if (!expectedStatuses.includes(pkg.status)) {

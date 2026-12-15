@@ -146,7 +146,7 @@ export default function AssignmentsPage() {
               value={targetCourierId}
               onChange={(e) => setTargetCourierId(e.target.value)}
             >
-              <option value="">Select available active courier...</option>
+              <option value="">Choose an available courier...</option>
               {couriers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
@@ -172,7 +172,7 @@ export default function AssignmentsPage() {
           {loading ? (
             <p className="empty-state">Loading unassigned packages...</p>
           ) : unassigned.length === 0 ? (
-            <p className="empty-state">No unassigned packages waiting.</p>
+            <p className="empty-state">No packages are waiting to be assigned.</p>
           ) : (
             <table>
               <thead>

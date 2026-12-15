@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { trackPackage } from '../api/courierApi';
+import { getPublicTrackingInfo } from '../api/courierApi';
 import BrandMark from '../components/BrandMark';
 import TrackingRouteMap from '../components/TrackingRouteMap';
 import { trackingSocket } from '../realtime';
@@ -84,7 +84,7 @@ export default function TrackingPage() {
     setError('');
     setPackageInfo(null);
     try {
-      const data = await trackPackage(trackingNumber);
+      const data = await getPublicTrackingInfo(trackingNumber);
       setLiveLocation(data.package.courierLocation || null);
       setPackageInfo(data.package);
     } catch (err) {
@@ -168,38 +168,56 @@ export default function TrackingPage() {
             <dl className="tracking-details">
               <div><dt>Shop</dt><dd>{packageInfo.shopName}</dd></div>
               <div><dt>City</dt><dd>{packageInfo.city}</dd></div>
-              <div><dt>Last update</dt><dd>{new Date(packageInfo.updatedAt).toLocaleString()}</dd></div>
+              {packageInfo.courierAssigned && (
+                <>
+                  <div><dt>Delivery courier</dt><dd>{packageInfo.courierName || 'Name not available'}</dd></div>
+                  <div>
+                    <dt>Courier phone</dt>
+                    <dd>
+                      {packageInfo.courierPhone ? (
+                        <a href={`tel:${packageInfo.courierPhone}`}>{packageInfo.courierPhone}</a>
+                      ) : 'Not available'}
+                    </dd>
+                  </div>
+                </>
+              )}
             </dl>
 
-            <section className="tracking-live-map">
-              <div className="tracking-map-header">
-                <h2>Live delivery location</h2>
-                {liveLocation?.lastLocationAt && (
-                  <span>Updated {new Date(liveLocation.lastLocationAt).toLocaleTimeString()}</span>
-                )}
-              </div>
-              {packageInfo.destination ? (
-                <>
-                  <TrackingRouteMap
-                    destination={packageInfo.destination}
-                    courierLocation={liveLocation}
-                  />
-                  {liveLocation ? (
-                    <p className="tracking-map-coordinates">
-                      Courier position: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
-                    </p>
-                  ) : (
-                    <p className="tracking-map-coordinates">
-                      Showing the destination area until the courier shares GPS data.
-                    </p>
+            {packageInfo.courierAssigned ? (
+              <section className="tracking-live-map">
+                <div className="tracking-map-header">
+                  <h2>Live delivery location</h2>
+                  {liveLocation?.lastLocationAt && (
+                    <span>Updated {new Date(liveLocation.lastLocationAt).toLocaleTimeString()}</span>
                   )}
-                </>
-              ) : (
-                <div className="empty-state-card">
-                  Map coordinates are not available for this package yet.
                 </div>
-              )}
-            </section>
+                {packageInfo.destination ? (
+                  <>
+                    <TrackingRouteMap
+                      destination={packageInfo.destination}
+                      courierLocation={liveLocation}
+                    />
+                    {liveLocation ? (
+                      <p className="tracking-map-coordinates">
+                        Courier position: {liveLocation.latitude.toFixed(5)}, {liveLocation.longitude.toFixed(5)}
+                      </p>
+                    ) : (
+                      <p className="tracking-map-coordinates">
+                        Showing the destination area until the courier shares GPS data.
+                      </p>
+                    )}
+                  </>
+                ) : (
+                  <div className="empty-state-card">
+                    Map coordinates are not available for this package yet.
+                  </div>
+                )}
+              </section>
+            ) : (
+              <div className="empty-state-card">
+                Courier details and the map will appear after a courier is assigned.
+              </div>
+            )}
 
             {packageInfo.attempts.length > 0 && (
               <div className="tracking-attempts">

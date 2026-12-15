@@ -28,12 +28,12 @@ function getErrorMessage(data) {
 
 export async function apiRequest(path, options = {}) {
   const response = await fetch(`/api${path}`, {
-    credentials: 'include',
+    ...options,
+    credentials: options.credentials ?? 'include',
     headers: {
       'Content-Type': 'application/json',
       ...options.headers,
     },
-    ...options,
   });
 
   const data = await response.json().catch(() => ({}));

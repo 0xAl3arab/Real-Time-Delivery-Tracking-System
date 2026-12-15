@@ -6,12 +6,14 @@ function parsePackageIds(packageIds) {
   }
 
   const uniqueIds = [];
+  const seenIds = new Set();
   for (const rawId of packageIds) {
     const id = parsePositiveInt(rawId);
     if (!id) {
       throw badRequest("All packageIds must be positive integers");
     }
-    if (!uniqueIds.includes(id)) {
+    if (!seenIds.has(id)) {
+      seenIds.add(id);
       uniqueIds.push(id);
     }
   }
