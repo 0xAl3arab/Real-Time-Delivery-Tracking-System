@@ -189,7 +189,7 @@ export async function listFailedPackages({ shopId, courierId, city, page, limit 
             p.customer_name AS "customerName", p.customer_phone AS "customerPhone",
             p.address, p.city, p.lat AS "latitude", p.lng AS "longitude",
             p.description, p.weight_kg AS "weightKg", p.price AS "price",
-            p.payment_method AS "paymentMethod", p.price AS "price",
+            p.payment_method AS "paymentMethod",
             p.status, p.assigned_to AS "driverId",
             p.created_at AS "createdAt", p.updated_at AS "updatedAt",
             s.name AS "shopName", s.phone AS "shopPhone",

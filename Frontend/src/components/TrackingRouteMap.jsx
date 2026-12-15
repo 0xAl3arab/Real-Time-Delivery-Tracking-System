@@ -55,15 +55,18 @@ function makeCourierMarker() {
 
 function remainingCoordinates(route, courier) {
   if (!route?.geometry?.length || !courier) return [];
+
+  // Start the displayed route at the closest point to the courier.
   let closestIndex = 0;
   let closestDistance = Infinity;
-  route.geometry.forEach((point, index) => {
+  for (let index = 0; index < route.geometry.length; index += 1) {
+    const point = route.geometry[index];
     const distance = (point.lat - courier.lat) ** 2 + (point.lng - courier.lng) ** 2;
     if (distance < closestDistance) {
       closestDistance = distance;
       closestIndex = index;
     }
-  });
+  }
   const remaining = route.geometry.slice(closestIndex).map((point) => [point.lng, point.lat]);
   if (remaining.length > 1) remaining[0] = [courier.lng, courier.lat];
   return remaining;
@@ -87,6 +90,33 @@ function bearingDegrees(from, to) {
   const y = Math.sin(lngDelta) * Math.cos(lat2);
   const x = Math.cos(lat1) * Math.sin(lat2) - Math.sin(lat1) * Math.cos(lat2) * Math.cos(lngDelta);
   return (degrees(Math.atan2(y, x)) + 360) % 360;
+}
+
+function setRouteLine(map, coordinates) {
+  map.getSource('tracking-route')?.setData({
+    type: 'Feature',
+    geometry: { type: 'LineString', coordinates },
+    properties: {},
+  });
+}
+
+function fitRouteOnMap(map, route, routeStart, destination) {
+  const bounds = route.bbox
+    ? new maplibregl.LngLatBounds(
+      [route.bbox.sw.lng, route.bbox.sw.lat],
+      [route.bbox.ne.lng, route.bbox.ne.lat]
+    )
+    : new maplibregl.LngLatBounds();
+
+  if (!route.bbox) {
+    route.geometry.forEach((point) => bounds.extend([point.lng, point.lat]));
+  }
+  if (bounds.isEmpty()) {
+    bounds.extend([routeStart.lng, routeStart.lat]);
+    bounds.extend([destination.lng, destination.lat]);
+  }
+
+  map.fitBounds(bounds, { padding: 55, maxZoom: 15, duration: 700 });
 }
 
 export default function TrackingRouteMap({ destination, courierLocation }) {
@@ -115,6 +145,7 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
   const destinationLongitude = destination?.longitude;
   const courierLatitude = courierLocation?.latitude;
   const courierLongitude = courierLocation?.longitude;
+  // Keep these points stable so GPS and destination changes control map updates.
   const destinationPoint = useMemo(
     () => validPoint({ latitude: destinationLatitude, longitude: destinationLongitude }),
     [destinationLatitude, destinationLongitude]
@@ -133,6 +164,7 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
     }
   }, [destinationPoint, courierPoint]);
 
+  // Create the map, route line, and markers once when the component appears.
   useEffect(() => {
     if (!mapElement.current) return undefined;
     const initialPoint = initialPointRef.current;
@@ -203,6 +235,7 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
     };
   }, []);
 
+  // Move the courier marker and remove the part of the route already travelled.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !courierPoint) return;
@@ -222,14 +255,11 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
 
     const routeCoordinates = remainingCoordinates(routeRef.current, courierPoint);
     if (routeCoordinates.length > 1) {
-      map.getSource('tracking-route')?.setData({
-        type: 'Feature',
-        geometry: { type: 'LineString', coordinates: routeCoordinates },
-        properties: {},
-      });
+      setRouteLine(map, routeCoordinates);
     }
   }, [courierPoint]);
 
+  // Avoid frequent route calls when GPS sends many small position updates.
   useEffect(() => {
     if (!destinationPoint || !courierPoint) {
       return undefined;
@@ -272,23 +302,9 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
         lastRoutePointRef.current = routeStart;
         lastRouteAtRef.current = Date.now();
         const coordinates = remainingCoordinates(route, courierRef.current || routeStart);
-        map.getSource('tracking-route')?.setData({
-          type: 'Feature',
-          geometry: { type: 'LineString', coordinates },
-          properties: {},
-        });
+        setRouteLine(map, coordinates);
         if (!userMovedMapRef.current || !hasFittedRef.current) {
-          const bounds = route.bbox
-            ? new maplibregl.LngLatBounds([route.bbox.sw.lng, route.bbox.sw.lat], [route.bbox.ne.lng, route.bbox.ne.lat])
-            : new maplibregl.LngLatBounds();
-          if (!route.bbox) {
-            route.geometry.forEach((point) => bounds.extend([point.lng, point.lat]));
-          }
-          if (bounds.isEmpty()) {
-            bounds.extend([routeStart.lng, routeStart.lat]);
-            bounds.extend([destinationPoint.lng, destinationPoint.lat]);
-          }
-          map.fitBounds(bounds, { padding: 55, maxZoom: 15, duration: 700 });
+          fitRouteOnMap(map, route, routeStart, destinationPoint);
           hasFittedRef.current = true;
         }
       } catch (error) {

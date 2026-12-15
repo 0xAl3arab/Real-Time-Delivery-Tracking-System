@@ -17,8 +17,8 @@ export async function listUnassigned(req, res) {
 
 export async function assignPackages(req, res) {
   const input = validateAssignInput(req.body);
-  const packages = await assignmentsService.assignPackages(input);
-  res.json({ packages });
+  const result = await assignmentsService.assignPackages(input);
+  res.status(201).json(result);
 }
 
 export async function unassignPackages(req, res) {
@@ -43,6 +43,11 @@ export async function getCourierOpenRun(req, res) {
   const { courierId } = validateCourierPackagesParams(req.params, {});
   const run = await assignmentsService.getCourierOpenRun(courierId);
   res.json({ run });
+}
+
+export async function listCourierRuns(req, res) {
+  const runs = await assignmentsService.listCourierRuns();
+  res.json({ runs });
 }
 
 export async function createCourierRun(req, res) {

@@ -1,15 +1,10 @@
 import {
+  badRequest,
   isStrongPassword,
   isValidEmail,
   normalizeEmail,
   parsePositiveInt,
 } from "../../utils/validation.js";
-
-function badRequest(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
-}
 
 export function validateCourierId(rawId) {
   const id = parsePositiveInt(rawId);

@@ -6,6 +6,13 @@ import { trackingSocket } from '../realtime';
 
 const STEPS = ['RECEIVED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
+function getStepClassName(isReached, isCurrent) {
+  let className = 'tracking-step';
+  className += isReached ? ' reached' : ' future';
+  if (isCurrent) className += ' current';
+  return className;
+}
+
 export default function TrackingPage() {
   const [trackingNumber, setTrackingNumber] = useState('');
   const [packageInfo, setPackageInfo] = useState(null);
@@ -13,6 +20,7 @@ export default function TrackingPage() {
   const [error, setError] = useState('');
   const [liveLocation, setLiveLocation] = useState(null);
   const [socketConnected, setSocketConnected] = useState(trackingSocket.connected);
+  const currentStepIndex = packageInfo ? STEPS.indexOf(packageInfo.status) : -1;
 
   useEffect(() => {
     function onConnect() {
@@ -33,9 +41,12 @@ export default function TrackingPage() {
     if (!packageInfo?.trackingNumber) return undefined;
 
     function onStatus(update) {
-      setPackageInfo((current) => current?.trackingNumber === update.trackingNumber
-        ? { ...current, status: update.status, updatedAt: update.updatedAt }
-        : current);
+      setPackageInfo((current) => {
+        if (!current || current.trackingNumber !== update.trackingNumber) {
+          return current;
+        }
+        return { ...current, status: update.status, updatedAt: update.updatedAt };
+      });
       if (update.status !== 'IN_TRANSIT') setLiveLocation(null);
     }
 
@@ -128,12 +139,11 @@ export default function TrackingPage() {
             {STEPS.includes(packageInfo.status) && (
               <div className="tracking-progress">
                 {STEPS.map((step, index) => {
-                  const currentIndex = STEPS.indexOf(packageInfo.status);
-                  const isReached = index <= currentIndex;
-                  const isCurrent = index === currentIndex;
+                  const isReached = index <= currentStepIndex;
+                  const isCurrent = index === currentStepIndex;
                   return (
                     <div
-                      className={`tracking-step ${isReached ? 'reached' : 'future'} ${isCurrent ? 'current' : ''}`}
+                      className={getStepClassName(isReached, isCurrent)}
                       key={step}
                     >
                       <span>{index + 1}</span>
@@ -144,7 +154,7 @@ export default function TrackingPage() {
               </div>
             )}
 
-            {(['FAILED', 'RETURNED'].includes(packageInfo.status)) && (
+            {['FAILED', 'RETURNED'].includes(packageInfo.status) && (
               <div className="tracking-exception">
                 <strong>{packageInfo.status}</strong>
                 <span>

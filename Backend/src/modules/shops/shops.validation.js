@@ -1,10 +1,4 @@
-import { parsePositiveInt } from "../../utils/validation.js";
-
-function badRequest(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
-}
+import { badRequest, parsePagination, parsePositiveInt } from "../../utils/validation.js";
 
 export function validateShopId(rawId) {
   const id = parsePositiveInt(rawId);
@@ -56,21 +50,10 @@ export function validateListShopsQuery(query) {
     }
   }
 
-  const parsedPage = page === undefined ? 1 : parsePositiveInt(page);
-  if (!parsedPage) {
-    throw badRequest("page must be a positive integer");
-  }
-
-  const parsedLimit = limit === undefined ? 10 : parsePositiveInt(limit);
-  if (!parsedLimit || parsedLimit > 100) {
-    throw badRequest("limit must be an integer between 1 and 100");
-  }
-
   return {
     isActive: parsedIsActive,
     search: parsedSearch,
-    page: parsedPage,
-    limit: parsedLimit,
+    ...parsePagination(page, limit),
   };
 }
 

@@ -1,6 +1,7 @@
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import pool from "../../config/db.js";
+import { httpError } from "../../utils/validation.js";
 
 export async function loginWithCredentials({ email, password }) {
   const { rows } = await pool.query(
@@ -17,22 +18,16 @@ export async function loginWithCredentials({ email, password }) {
 
   const user = rows[0];
   if (!user) {
-    const error = new Error("Invalid email or password");
-    error.status = 401;
-    throw error;
+    throw httpError(401, "Invalid email or password");
   }
 
   const passwordMatches = await bcrypt.compare(password, user.passwordHash);
   if (!passwordMatches) {
-    const error = new Error("Invalid email or password");
-    error.status = 401;
-    throw error;
+    throw httpError(401, "Invalid email or password");
   }
 
   if (!user.isActive) {
-    const error = new Error("Account is deactivated");
-    error.status = 403;
-    throw error;
+    throw httpError(403, "Account is deactivated");
   }
 
   const token = jwt.sign(
@@ -41,6 +36,14 @@ export async function loginWithCredentials({ email, password }) {
     { expiresIn: process.env.JWT_EXPIRES_IN || "1d" }
   );
 
-  const { passwordHash: _, ...safeUser } = user;
+  const safeUser = {
+    id: user.id,
+    name: user.name,
+    email: user.email,
+    phone: user.phone,
+    role: user.role,
+    createdAt: user.createdAt,
+    isActive: user.isActive,
+  };
   return { user: safeUser, token };
 }

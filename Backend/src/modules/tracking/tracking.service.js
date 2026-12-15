@@ -1,6 +1,28 @@
 import pool from "../../config/db.js";
 import { httpError } from "../../utils/validation.js";
 
+function getDestination(pkg) {
+  if (pkg.destinationLatitude === null || pkg.destinationLongitude === null) {
+    return null;
+  }
+
+  return {
+    latitude: pkg.destinationLatitude,
+    longitude: pkg.destinationLongitude,
+  };
+}
+
+function getCourierLocation(pkg) {
+  if (pkg.status !== "IN_TRANSIT") return null;
+  if (pkg.courierLatitude === null || pkg.courierLongitude === null) return null;
+
+  return {
+    latitude: pkg.courierLatitude,
+    longitude: pkg.courierLongitude,
+    lastLocationAt: pkg.courierLocationAt,
+  };
+}
+
 export async function getPublicTracking(trackingNumber) {
   const normalized = trackingNumber.trim().toUpperCase();
   const { rows } = await pool.query(
@@ -33,17 +55,8 @@ export async function getPublicTracking(trackingNumber) {
     status: pkg.status,
     city: pkg.city,
     shopName: pkg.shopName,
-    destination: pkg.destinationLatitude !== null && pkg.destinationLongitude !== null
-      ? { latitude: pkg.destinationLatitude, longitude: pkg.destinationLongitude }
-      : null,
-    courierLocation: pkg.status === "IN_TRANSIT"
-      && pkg.courierLatitude !== null && pkg.courierLongitude !== null
-      ? {
-          latitude: pkg.courierLatitude,
-          longitude: pkg.courierLongitude,
-          lastLocationAt: pkg.courierLocationAt,
-        }
-      : null,
+    destination: getDestination(pkg),
+    courierLocation: getCourierLocation(pkg),
     createdAt: pkg.createdAt,
     updatedAt: pkg.updatedAt,
     attempts: attempts.map((attempt) => ({

@@ -1,22 +1,21 @@
-import { parsePositiveInt } from "../../utils/validation.js";
-
-function badRequest(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
-}
+import { badRequest, parsePagination, parsePositiveInt } from "../../utils/validation.js";
 
 function parsePackageIds(packageIds) {
   if (!Array.isArray(packageIds) || packageIds.length === 0) {
     throw badRequest("packageIds must be a non-empty array");
   }
 
-  const parsed = packageIds.map((id) => parsePositiveInt(id));
-  if (parsed.some((id) => !id)) {
-    throw badRequest("All packageIds must be positive integers");
+  const uniqueIds = [];
+  for (const rawId of packageIds) {
+    const id = parsePositiveInt(rawId);
+    if (!id) {
+      throw badRequest("All packageIds must be positive integers");
+    }
+    if (!uniqueIds.includes(id)) {
+      uniqueIds.push(id);
+    }
   }
-
-  return [...new Set(parsed)];
+  return uniqueIds;
 }
 
 export function validateUnassignedQuery(query) {
@@ -40,21 +39,10 @@ export function validateUnassignedQuery(query) {
     }
   }
 
-  const parsedPage = page === undefined ? 1 : parsePositiveInt(page);
-  if (!parsedPage) {
-    throw badRequest("page must be a positive integer");
-  }
-
-  const parsedLimit = limit === undefined ? 10 : parsePositiveInt(limit);
-  if (!parsedLimit || parsedLimit > 100) {
-    throw badRequest("limit must be an integer between 1 and 100");
-  }
-
   return {
     shopId: parsedShopId,
     city: parsedCity,
-    page: parsedPage,
-    limit: parsedLimit,
+    ...parsePagination(page, limit),
   };
 }
 

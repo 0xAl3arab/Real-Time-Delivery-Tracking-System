@@ -73,6 +73,17 @@ function makeCourierMarker() {
   return element;
 }
 
+function styleCourierRoute(map) {
+  if (map?.getLayer('route')) {
+    map.setPaintProperty('route', 'line-color', '#0878f9');
+    map.setPaintProperty('route', 'line-width', 10);
+  }
+  if (map?.getLayer('route-border')) {
+    map.setPaintProperty('route-border', 'line-color', '#092f55');
+    map.setPaintProperty('route-border', 'line-width', 17);
+  }
+}
+
 function coordinateOf(location) {
   return location?.coordinates
     ? { lat: location.coordinates.lat, lng: location.coordinates.lng }
@@ -90,6 +101,7 @@ function toFerrostarLocation(position) {
   };
 }
 
+// Ferrostar reads courier positions through this small browser-GPS bridge.
 class CourierLocationProvider {
   constructor(initialPosition) {
     this.lastLocation = toFerrostarLocation(initialPosition);
@@ -128,15 +140,18 @@ function isDeviating(state) {
 function updateRemainingRoute(map, route, origin) {
   const routeSource = map?.getSource('route');
   if (!route?.geometry?.length || !origin || !routeSource) return;
+
+  // Find the nearest route point, then hide the part the courier has passed.
   let closestIndex = 0;
   let closestDistance = Infinity;
-  route.geometry.forEach((point, index) => {
+  for (let index = 0; index < route.geometry.length; index += 1) {
+    const point = route.geometry[index];
     const distance = (point.lat - origin.lat) ** 2 + (point.lng - origin.lng) ** 2;
     if (distance < closestDistance) {
       closestDistance = distance;
       closestIndex = index;
     }
-  });
+  }
   const remaining = route.geometry.slice(closestIndex).map((point) => [point.lng, point.lat]);
   if (remaining.length > 1) {
     remaining[0] = [origin.lng, origin.lat];
@@ -146,6 +161,26 @@ function updateRemainingRoute(map, route, origin) {
       properties: {},
     });
   }
+}
+
+function makeDestinationFeatures(destinations) {
+  const features = [];
+
+  for (const destination of destinations) {
+    const latitude = Number(destination.latitude);
+    const longitude = Number(destination.longitude);
+    const validLatitude = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90;
+    const validLongitude = Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+    if (!validLatitude || !validLongitude) continue;
+
+    features.push({
+      type: 'Feature',
+      geometry: { type: 'Point', coordinates: [longitude, latitude] },
+      properties: { id: destination.id, label: destination.label },
+    });
+  }
+
+  return { type: 'FeatureCollection', features };
 }
 
 export default function CourierRouteMap({ destination, currentPosition, locationSharing = true, otherDestinations = [], onSelectDestination }) {
@@ -193,6 +228,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
     destinationPointRef.current = destinationPoint;
   }, [destinationPoint]);
 
+  // Create the map once, then connect Ferrostar so it can draw and guide the route.
   useEffect(() => {
     if (!mapElement.current) return undefined;
     const initialDestination = destinationPointRef.current;
@@ -225,6 +261,50 @@ export default function CourierRouteMap({ destination, currentPosition, location
     core.httpClient = fetchValhalla;
     core.locationProvider = provider;
     ferrostarMap?.linkWith(core, false);
+
+    async function rerouteToRemainingStops(state) {
+      const navigating = state?.Navigating;
+      const location = navigating?.userLocation;
+      const waypoints = navigating?.remainingWaypoints;
+
+      if (!location || !waypoints?.length) {
+        rerouteRef.current = false;
+        return;
+      }
+
+      setRouteLoading(true);
+      setRoutePhase('Off route — finding a new route…');
+
+      try {
+        const routes = await core.getRoutes(location, waypoints);
+        const route = routes[0];
+        if (!route) return;
+
+        await core.stopNavigation();
+        ferrostarMap.route = route;
+        ferrostarMap.updateComplete.then(() => {
+          const mapInstance = mapRef.current;
+          styleCourierRoute(mapInstance);
+          updateRemainingRoute(mapInstance, route, originRef.current);
+          if (mapInstance?.getLayer('courier-destination-halo')) {
+            mapInstance.moveLayer('courier-destination-halo');
+          }
+          if (mapInstance?.getLayer('courier-destination-dot')) {
+            mapInstance.moveLayer('courier-destination-dot');
+          }
+        });
+
+        core.startNavigation(route, navigationConfig);
+        setRouteError('');
+      } catch {
+        setRouteError('Could not reroute. Checking again shortly.');
+      } finally {
+        rerouteRef.current = false;
+        setRouteLoading(false);
+        setRoutePhase('');
+      }
+    }
+
     core.onTripStateChange = (state) => {
       setTripState(state);
       const navigating = state?.Navigating;
@@ -239,37 +319,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
       if (isDeviating(state) && !rerouteRef.current && Date.now() - lastRerouteRef.current > 12000) {
         rerouteRef.current = true;
         lastRerouteRef.current = Date.now();
-        const location = navigating?.userLocation;
-        const waypoints = navigating?.remainingWaypoints;
-        if (location && waypoints?.length) {
-          setRouteLoading(true);
-          setRoutePhase('Off route — finding a new route…');
-          core.getRoutes(location, waypoints).then(async (routes) => {
-            if (routes[0]) {
-              await core.stopNavigation();
-              ferrostarMap.route = routes[0];
-              ferrostarMap.updateComplete.then(() => {
-                const mapInstance = mapRef.current;
-                if (mapInstance?.getLayer('route')) {
-                  mapInstance.setPaintProperty('route', 'line-color', '#0878f9');
-                  mapInstance.setPaintProperty('route', 'line-width', 10);
-                }
-                if (mapInstance?.getLayer('route-border')) {
-                  mapInstance.setPaintProperty('route-border', 'line-color', '#092f55');
-                  mapInstance.setPaintProperty('route-border', 'line-width', 17);
-                }
-                updateRemainingRoute(mapInstance, routes[0], originRef.current);
-                if (mapInstance?.getLayer('courier-destination-halo')) mapInstance.moveLayer('courier-destination-halo');
-                if (mapInstance?.getLayer('courier-destination-dot')) mapInstance.moveLayer('courier-destination-dot');
-              });
-              core.startNavigation(routes[0], navigationConfig);
-              setRouteError('');
-            }
-          }).catch(() => setRouteError('Could not reroute. Checking again shortly.'))
-            .finally(() => { rerouteRef.current = false; setRouteLoading(false); setRoutePhase(''); });
-        } else {
-          rerouteRef.current = false;
-        }
+        void rerouteToRemainingStops(state);
       }
     };
     coreRef.current = core;
@@ -352,6 +402,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
     map.easeTo({ center: [destinationPoint.lng, destinationPoint.lat], zoom: 12, pitch: 0, bearing: 0, duration: 500 });
   }, [destinationPoint, origin]);
 
+  // Ask Valhalla for a route when the stop or the live GPS position changes.
   useEffect(() => {
     let cancelled = false;
     if (!destinationPoint) return undefined;
@@ -406,14 +457,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
         ferrostarMap.updateComplete.then(() => {
           const mapInstance = mapRef.current;
           if (!mapInstance) return;
-          if (mapInstance.getLayer('route')) {
-            mapInstance.setPaintProperty('route', 'line-color', '#0878f9');
-            mapInstance.setPaintProperty('route', 'line-width', 10);
-          }
-          if (mapInstance.getLayer('route-border')) {
-            mapInstance.setPaintProperty('route-border', 'line-color', '#092f55');
-            mapInstance.setPaintProperty('route-border', 'line-width', 17);
-          }
+          styleCourierRoute(mapInstance);
           updateRemainingRoute(mapInstance, route, originRef.current);
           if (mapInstance.getLayer('courier-destination-halo')) mapInstance.moveLayer('courier-destination-halo');
           if (mapInstance.getLayer('courier-destination-dot')) mapInstance.moveLayer('courier-destination-dot');
@@ -435,6 +479,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
     };
   }, [destinationKey, destinationPoint, hasCurrentPosition, locationSharing]);
 
+  // Move the courier marker, shorten the visible route, and keep the camera following.
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !Number.isFinite(origin?.lng) || !Number.isFinite(origin?.lat)) return;
@@ -466,18 +511,42 @@ export default function CourierRouteMap({ destination, currentPosition, location
 
   useEffect(() => {
     const map = mapRef.current;
-    if (!map || !destinationPoint || !map.isStyleLoaded()) return;
-    map.getSource('courier-destination')?.setData({
-      type: 'Feature',
-      geometry: { type: 'Point', coordinates: [destinationPoint.lng, destinationPoint.lat] },
-      properties: {},
-    });
+    if (!map || !map.isStyleLoaded()) return;
+    const destinationData = destinationPoint
+      ? {
+        type: 'Feature',
+        geometry: { type: 'Point', coordinates: [destinationPoint.lng, destinationPoint.lat] },
+        properties: {},
+      }
+      : { type: 'FeatureCollection', features: [] };
+    map.getSource('courier-destination')?.setData(destinationData);
   }, [destinationPoint]);
 
   useEffect(() => {
     const map = mapRef.current;
     if (!map) return;
     const addDestination = () => {
+      if (!map.getSource('courier-other-destinations')) {
+        map.addSource('courier-other-destinations', {
+          type: 'geojson',
+          data: { type: 'FeatureCollection', features: [] },
+        });
+        map.addLayer({
+          id: 'courier-other-destination-points',
+          type: 'circle',
+          source: 'courier-other-destinations',
+          paint: {
+            'circle-radius': 8,
+            'circle-color': '#f59e0b',
+            'circle-stroke-width': 2,
+            'circle-stroke-color': '#fff',
+          },
+        });
+      }
+      map.getSource('courier-other-destinations')?.setData(
+        makeDestinationFeatures(otherDestinations)
+      );
+
       if (!map.getSource('courier-destination')) {
         map.addSource('courier-destination', {
           type: 'geojson',
@@ -486,21 +555,49 @@ export default function CourierRouteMap({ destination, currentPosition, location
         map.addLayer({ id: 'courier-destination-halo', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 12, 'circle-color': '#fff', 'circle-stroke-width': 3, 'circle-stroke-color': '#b42318' } });
         map.addLayer({ id: 'courier-destination-dot', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 5, 'circle-color': '#b42318' } });
       }
-      if (destinationPoint) map.getSource('courier-destination')?.setData({
-        type: 'Feature', geometry: { type: 'Point', coordinates: [destinationPoint.lng, destinationPoint.lat] }, properties: {},
-      });
+      const destinationData = destinationPoint
+        ? {
+          type: 'Feature',
+          geometry: { type: 'Point', coordinates: [destinationPoint.lng, destinationPoint.lat] },
+          properties: {},
+        }
+        : { type: 'FeatureCollection', features: [] };
+      map.getSource('courier-destination')?.setData(destinationData);
     };
     if (map.isStyleLoaded()) addDestination();
     else map.once('load', addDestination);
     return () => map.off('load', addDestination);
-  }, [destinationKey, destinationPoint]);
+  }, [destinationKey, destinationPoint, otherDestinations]);
+
+  useEffect(() => {
+    if (destinationPoint) return;
+
+    destinationKeyRef.current = '';
+    coreRef.current?.stopNavigation().catch(() => {});
+    if (ferrostarElement.current) ferrostarElement.current.route = null;
+    setRouteLoading(false);
+    setRoutePhase('');
+    setRouteError('');
+    setArrived(false);
+    mapRef.current?.getSource('route')?.setData({
+      type: 'Feature',
+      geometry: { type: 'LineString', coordinates: [] },
+      properties: {},
+    });
+  }, [destinationPoint]);
 
   const navigating = tripState?.Navigating;
   const visualInstruction = navigating?.visualInstruction;
-  const nextTurn = visualInstruction?.primaryContent?.text
-    || navigating?.remainingSteps?.[0]?.instruction
-    || (routeLoading ? 'Finding the best route…' : 'Head to the customer');
-  const progress = navigating?.progress;
+  let nextTurn = 'Choose a package to route to';
+  if (destinationPoint) {
+    nextTurn = routeLoading ? 'Finding the best route…' : 'Head to the customer';
+    const nextStepInstruction = navigating?.remainingSteps?.[0]?.instruction;
+    if (nextStepInstruction) nextTurn = nextStepInstruction;
+    if (visualInstruction?.primaryContent?.text) {
+      nextTurn = visualInstruction.primaryContent.text;
+    }
+  }
+  const progress = destinationPoint ? navigating?.progress : null;
 
   return (
     <div className="courier-route">
@@ -549,7 +646,6 @@ export default function CourierRouteMap({ destination, currentPosition, location
         </button>
       </div>
       {locationMessage && <p className="courier-route-note">{locationMessage}</p>}
-      {!destinationPoint && <p className="courier-route-note">Route unavailable here because this package has no destination coordinates. Use Navigate to search the address in Google Maps.</p>}
       {otherDestinations.length > 0 && (
         <div className="courier-route-stops" aria-label="Other trip stops">
           {otherDestinations.map((stop) => (

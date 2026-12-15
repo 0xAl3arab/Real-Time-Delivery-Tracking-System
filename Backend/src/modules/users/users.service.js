@@ -40,7 +40,3 @@ export async function createUserAccount({
     return user;
   });
 }
-
-export async function notImplemented() {
-  return null;
-}

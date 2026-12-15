@@ -9,6 +9,23 @@ export function toQueryString(params = {}) {
   return qs ? `?${qs}` : '';
 }
 
+function getErrorMessage(data) {
+  let message = data.error || 'Request failed';
+  const failures = data.details?.failures;
+  if (!Array.isArray(failures)) return message;
+
+  const failureMessages = [];
+  for (const failure of failures) {
+    const packageName = failure.trackingNumber || `Package ${failure.packageId}`;
+    failureMessages.push(`${packageName}: ${failure.reason}`);
+  }
+
+  if (failureMessages.length > 0) {
+    message += `: ${failureMessages.join('; ')}`;
+  }
+  return message;
+}
+
 export async function apiRequest(path, options = {}) {
   const response = await fetch(`/api${path}`, {
     credentials: 'include',
@@ -22,11 +39,7 @@ export async function apiRequest(path, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    const failures = data.details?.failures;
-    const detailText = Array.isArray(failures)
-      ? failures.map((failure) => `${failure.trackingNumber || `Package ${failure.packageId}`}: ${failure.reason}`).join('; ')
-      : '';
-    throw new Error([data.error || 'Request failed', detailText].filter(Boolean).join(': '));
+    throw new Error(getErrorMessage(data));
   }
 
   return data;

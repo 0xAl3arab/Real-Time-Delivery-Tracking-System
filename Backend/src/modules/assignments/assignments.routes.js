@@ -10,6 +10,7 @@ router.get("/unassigned", assignmentsController.listUnassigned);
 router.post("/assign", assignmentsController.assignPackages);
 router.post("/unassign", assignmentsController.unassignPackages);
 router.post("/reassign", assignmentsController.reassignPackages);
+router.get("/runs", assignmentsController.listCourierRuns);
 router.get("/courier/:courierId", assignmentsController.listCourierPackages);
 router.get("/courier/:courierId/run", assignmentsController.getCourierOpenRun);
 router.post("/runs", assignmentsController.createCourierRun);

@@ -12,6 +12,12 @@ import AdminLayout from '../components/AdminLayout';
 import PackageHistoryPanel from '../components/PackageHistoryPanel';
 import Pagination from '../components/Pagination';
 
+function getStatusBadgeClass(status) {
+  if (status === 'DELIVERED') return 'badge-green';
+  if (status === 'FAILED') return 'badge-red';
+  return 'badge-neutral';
+}
+
 export default function HistoryPage() {
   const [packages, setPackages] = useState([]);
   const [settlements, setSettlements] = useState([]);
@@ -222,13 +228,7 @@ export default function HistoryPage() {
                     </td>
                     <td>
                       <span
-                        className={`badge ${
-                          pkg.status === 'DELIVERED'
-                            ? 'badge-green'
-                            : pkg.status === 'FAILED'
-                            ? 'badge-red'
-                            : 'badge-neutral'
-                        }`}
+                        className={`badge ${getStatusBadgeClass(pkg.status)}`}
                       >
                         {pkg.status}
                       </span>

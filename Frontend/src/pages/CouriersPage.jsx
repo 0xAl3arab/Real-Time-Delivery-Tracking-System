@@ -54,10 +54,7 @@ export default function CouriersPage() {
     if (filter === 'inactive') return !c.isActive;
     return true;
   });
-
-  const availableLocationCouriers = couriers.filter(
-    (c) => c.locationStatus === 'AVAILABLE'
-  );
+  const couriersWithLocation = couriers.filter((courier) => courier.locationStatus === 'AVAILABLE');
 
   async function handleCreate(e) {
     e.preventDefault();
@@ -148,14 +145,14 @@ export default function CouriersPage() {
   return (
     <AdminLayout
       title="Couriers & Monitoring"
-      subtitle="Manage delivery personnel, monitor active loads, and check location status."
+      subtitle="Manage courier accounts and check their location sharing status."
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
 
       <CourierMapPanel
         courier={mapCourier}
-        availableCouriers={availableLocationCouriers}
+        availableCouriers={couriersWithLocation}
         onSelectCourier={setMapCourier}
         onClose={() => setMapCourier(null)}
       />
@@ -290,7 +287,6 @@ export default function CouriersPage() {
                   <th>Name</th>
                   <th>Phone</th>
                   <th>Location</th>
-                  <th>Active Load</th>
                   <th>Status</th>
                   <th>Actions</th>
                 </tr>
@@ -339,16 +335,6 @@ export default function CouriersPage() {
                       </span>
                     </td>
                     <td>
-                      <strong>{courier.activePackagesCount}</strong>
-                      {Object.keys(courier.statusCounts || {}).length > 0 && (
-                        <div className="sub-text">
-                          {Object.entries(courier.statusCounts)
-                            .map(([st, cnt]) => `${st}: ${cnt}`)
-                            .join(' · ')}
-                        </div>
-                      )}
-                    </td>
-                    <td>
                       <span
                         className={`badge ${
                           courier.isActive ? 'badge-green' : 'badge-red'
@@ -360,6 +346,13 @@ export default function CouriersPage() {
                     <td>
                       {editingId === courier.id ? (
                         <div className="row-actions">
+                          <button
+                            type="button"
+                            className="btn-sm btn-outline"
+                            onClick={() => setMapCourier(courier)}
+                          >
+                            Map
+                          </button>
                           <button
                             type="button"
                             className="btn-sm btn-primary"
@@ -404,13 +397,6 @@ export default function CouriersPage() {
                         </div>
                       ) : (
                         <div className="row-actions">
-                          <button
-                            type="button"
-                            className="btn-sm btn-outline"
-                            onClick={() => setMapCourier(courier)}
-                          >
-                            Map
-                          </button>
                           <button
                             type="button"
                             className="btn-sm btn-outline"

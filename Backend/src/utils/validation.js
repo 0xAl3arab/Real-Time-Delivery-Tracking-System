@@ -7,6 +7,10 @@ export function httpError(status, message, details) {
   return error;
 }
 
+export function badRequest(message) {
+  return httpError(400, message);
+}
+
 export function isValidEmail(email) {
   return typeof email === "string" && EMAIL_REGEX.test(email.trim());
 }
@@ -21,5 +25,20 @@ export function isStrongPassword(password) {
 
 export function parsePositiveInt(value) {
   const num = Number(value);
-  return Number.isInteger(num) && num > 0 ? num : null;
+  if (!Number.isInteger(num) || num <= 0) {
+    return null;
+  }
+  return num;
+}
+
+export function parsePagination(page, limit) {
+  const pageNumber = page === undefined ? 1 : parsePositiveInt(page);
+  if (!pageNumber) throw badRequest("page must be a positive integer");
+
+  const pageSize = limit === undefined ? 10 : parsePositiveInt(limit);
+  if (!pageSize || pageSize > 100) {
+    throw badRequest("limit must be an integer between 1 and 100");
+  }
+
+  return { page: pageNumber, limit: pageSize };
 }

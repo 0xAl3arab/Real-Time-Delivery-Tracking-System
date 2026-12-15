@@ -21,7 +21,6 @@ const EMPTY_FORM = {
   longitude: '',
   description: '',
   weightKg: '',
-  productPrice: '0',
   amountToCollect: '',
 };
 
@@ -106,7 +105,6 @@ export default function PackagesPage() {
         address: form.address,
         city: form.city,
         weightKg: Number(form.weightKg),
-        productPrice: Number(form.productPrice || 0),
         paymentMethod: 'COD',
         amountToCollect: Number(form.amountToCollect),
         description: form.description || undefined,
@@ -140,7 +138,6 @@ export default function PackagesPage() {
       longitude: pkg.longitude ?? '',
       description: pkg.description || '',
       weightKg: String(pkg.weightKg),
-      productPrice: String(pkg.productPrice),
       amountToCollect: String(pkg.amountToCollect),
     });
     setError('');
@@ -162,7 +159,6 @@ export default function PackagesPage() {
         longitude: editForm.longitude === '' ? null : Number(editForm.longitude),
         description: editForm.description,
         weightKg: Number(editForm.weightKg),
-        productPrice: Number(editForm.productPrice),
         amountToCollect: Number(editForm.amountToCollect),
       };
 
@@ -291,18 +287,6 @@ export default function PackagesPage() {
                 onChange={(e) => setForm({ ...form, weightKg: e.target.value })}
                 placeholder="1.5"
                 required
-              />
-            </div>
-            <div className="field">
-              <label>Product price</label>
-              <input
-                type="number"
-                step="0.01"
-                min="0"
-                value={form.productPrice}
-                onChange={(e) =>
-                  setForm({ ...form, productPrice: e.target.value })
-                }
               />
             </div>
             <div className="field">

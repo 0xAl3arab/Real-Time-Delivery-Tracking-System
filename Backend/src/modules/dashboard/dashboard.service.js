@@ -222,14 +222,22 @@ export async function getCashSummary({ startDate, endDate, courierId }) {
   return { totalCashCollected: Number(totalCashCollected.toFixed(2)), couriers };
 }
 
+function escapeCsvValue(value) {
+  if (value === null || value === undefined) return "";
+
+  const text = String(value);
+  const needsQuotes = text.includes(",") || text.includes('"') || text.includes("\n");
+  if (!needsQuotes) return text;
+
+  return `"${text.replace(/"/g, '""')}"`;
+}
+
 function toCsv(headers, rows) {
-  const escape = (val) => {
-    const str = val === null || val === undefined ? "" : String(val);
-    return str.includes(",") || str.includes('"') || str.includes("\n")
-      ? `"${str.replace(/"/g, '""')}"`
-      : str;
-  };
-  return [headers.map(escape).join(","), ...rows.map((r) => r.map(escape).join(","))].join("\n");
+  const lines = [headers.map(escapeCsvValue).join(",")];
+  for (const row of rows) {
+    lines.push(row.map(escapeCsvValue).join(","));
+  }
+  return lines.join("\n");
 }
 
 export async function exportDeliveryHistoryCsv(filters) {

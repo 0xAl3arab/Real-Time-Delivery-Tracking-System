@@ -33,6 +33,10 @@ export function getCourierOpenRun(courierId) {
   return apiRequest(`/assignments/courier/${courierId}/run`);
 }
 
+export function getCourierRuns() {
+  return apiRequest('/assignments/runs');
+}
+
 export function createCourierRun(courierId, packageIds) {
   return apiRequest('/assignments/runs', {
     method: 'POST',

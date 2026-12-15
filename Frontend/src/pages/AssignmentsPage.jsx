@@ -1,14 +1,8 @@
 import { useEffect, useState } from 'react';
 import {
   assignPackages,
-  cancelCourierRun,
-  createCourierRun,
-  getCourierPackages,
-  getCourierOpenRun,
+  getCourierRuns,
   getUnassignedPackages,
-  reassignPackages,
-  replaceCourierRunPackages,
-  unassignPackages,
 } from '../api/assignmentsApi';
 import { getCouriers } from '../api/couriersApi';
 import { getShops } from '../api/shopsApi';
@@ -28,28 +22,26 @@ export default function AssignmentsPage() {
   const [selectedIds, setSelectedIds] = useState([]);
   const [targetCourierId, setTargetCourierId] = useState('');
 
-  const [inspectCourierId, setInspectCourierId] = useState('');
-  const [inspectStatus, setInspectStatus] = useState('');
-  const [courierPackages, setCourierPackages] = useState([]);
-  const [openRun, setOpenRun] = useState(null);
-  const [runPackageIds, setRunPackageIds] = useState([]);
-  const [selectedAssignedIds, setSelectedAssignedIds] = useState([]);
-  const [reassignCourierId, setReassignCourierId] = useState('');
-
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [message, setMessage] = useState('');
 
   async function loadReferenceData() {
     try {
-      const [shopsData, couriersData] = await Promise.all([
+      const [shopsData, couriersData, runsData] = await Promise.all([
         getShops({ limit: 100 }),
         getCouriers(true),
+        getCourierRuns(),
       ]);
       setShops(shopsData.shops);
-      setCouriers(couriersData.couriers);
-    } catch {
-      // Action errors appear in main alert
+      const busyCourierIds = new Set(
+        runsData.runs
+          .filter((run) => ['PLANNED', 'ACTIVE'].includes(run.status))
+          .map((run) => String(run.courierId))
+      );
+      setCouriers(couriersData.couriers.filter((courier) => !busyCourierIds.has(String(courier.id))));
+    } catch (err) {
+      setError(err.message);
     }
   }
 
@@ -73,28 +65,6 @@ export default function AssignmentsPage() {
     }
   }
 
-  async function loadCourierPackages(courierId = inspectCourierId, status = inspectStatus) {
-    if (!courierId) {
-      setCourierPackages([]);
-      return;
-    }
-    try {
-      setError('');
-      const [data, runData] = await Promise.all([
-        getCourierPackages(courierId, status || undefined),
-        getCourierOpenRun(courierId),
-      ]);
-      setCourierPackages(data.packages);
-      setOpenRun(runData.run);
-      setRunPackageIds(runData.run?.status === 'PLANNED'
-        ? runData.run.packages.map((pkg) => pkg.id)
-        : []);
-      setSelectedAssignedIds([]);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
   useEffect(() => {
     loadReferenceData();
   }, []);
@@ -102,10 +72,6 @@ export default function AssignmentsPage() {
   useEffect(() => {
     loadUnassigned(page);
   }, [shopFilter, page]);
-
-  useEffect(() => {
-    loadCourierPackages(inspectCourierId, inspectStatus);
-  }, [inspectCourierId, inspectStatus]);
 
   function toggleId(id, list, setList) {
     setList(
@@ -120,82 +86,10 @@ export default function AssignmentsPage() {
 
     try {
       const data = await assignPackages(Number(targetCourierId), selectedIds);
-      setMessage(`Assigned ${data.packages.length} package(s) to courier.`);
+      setMessage(`Created Run #${data.run.id} with ${data.packages.length} package(s) for ${data.run.courierName}.`);
+      setTargetCourierId('');
+      await loadReferenceData();
       await loadUnassigned(page);
-      if (inspectCourierId === targetCourierId) {
-        await loadCourierPackages(inspectCourierId, inspectStatus);
-      }
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function handleUnassign() {
-    if (selectedAssignedIds.length === 0) return;
-    setError('');
-    setMessage('');
-
-    try {
-      const data = await unassignPackages(selectedAssignedIds);
-      setMessage(`Unassigned ${data.packages.length} package(s) back to RECEIVED.`);
-      await loadUnassigned(page);
-      await loadCourierPackages(inspectCourierId, inspectStatus);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function handleReassign() {
-    if (!reassignCourierId || selectedAssignedIds.length === 0) return;
-    setError('');
-    setMessage('');
-
-    try {
-      const data = await reassignPackages(
-        Number(reassignCourierId),
-        selectedAssignedIds
-      );
-      setMessage(`Reassigned ${data.packages.length} package(s).`);
-      await loadCourierPackages(inspectCourierId, inspectStatus);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  function toggleRunPackage(id) {
-    setRunPackageIds((current) => current.includes(id)
-      ? current.filter((item) => item !== id)
-      : [...current, id]);
-  }
-
-  async function handleSaveRun() {
-    if (!inspectCourierId || runPackageIds.length === 0) return;
-    setError('');
-    setMessage('');
-    try {
-      const data = openRun?.status === 'PLANNED'
-        ? await replaceCourierRunPackages(openRun.id, runPackageIds)
-        : await createCourierRun(Number(inspectCourierId), runPackageIds);
-      setOpenRun(data.run);
-      setRunPackageIds(data.run.packages.map((pkg) => pkg.id));
-      setMessage(openRun?.status === 'PLANNED'
-        ? 'Planned run updated.'
-        : `Run #${data.run.id} planned with ${data.run.packages.length} package(s).`);
-      await loadCourierPackages(inspectCourierId, inspectStatus);
-    } catch (err) {
-      setError(err.message);
-    }
-  }
-
-  async function handleCancelRun() {
-    if (!openRun || openRun.status !== 'PLANNED') return;
-    if (!window.confirm(`Cancel planned run #${openRun.id}? Its packages will remain assigned to the courier.`)) return;
-    setError('');
-    setMessage('');
-    try {
-      await cancelCourierRun(openRun.id);
-      setMessage(`Planned run #${openRun.id} cancelled. Its packages remain assigned to the courier.`);
-      await loadCourierPackages(inspectCourierId, inspectStatus);
     } catch (err) {
       setError(err.message);
     }
@@ -204,14 +98,14 @@ export default function AssignmentsPage() {
   return (
     <AdminLayout
       title="Package Assignments"
-      subtitle="Assign new or depot-returned packages to couriers, then prepare one locked delivery run at a time for each courier."
+      subtitle="Select a courier and a batch of packages. Assigning the batch creates its delivery run automatically."
     >
       {error && <div className="alert-error">{error}</div>}
       {message && <div className="alert-success">{message}</div>}
 
       <section className="panel">
         <div className="panel-header">
-          <h2>Unassigned Packages ({pagination.total})</h2>
+          <h2>Packages Ready to Assign ({pagination.total})</h2>
           <form
             onSubmit={(e) => {
               e.preventDefault();
@@ -252,22 +146,26 @@ export default function AssignmentsPage() {
               value={targetCourierId}
               onChange={(e) => setTargetCourierId(e.target.value)}
             >
-              <option value="">Select active courier...</option>
+              <option value="">Select available active courier...</option>
               {couriers.map((c) => (
                 <option key={c.id} value={c.id}>
                   {c.name}
                 </option>
               ))}
             </select>
+            <button type="button" className="btn-sm btn-outline" onClick={loadReferenceData}>
+              Refresh couriers
+            </button>
             <button
               type="button"
               className="btn-sm btn-primary"
               disabled={!targetCourierId || selectedIds.length === 0}
               onClick={handleAssign}
             >
-              Assign Selected ({selectedIds.length})
+              Assign and Create Run ({selectedIds.length})
             </button>
           </div>
+          <p className="helper-text">Only active couriers without a planned or active run are listed.</p>
         </div>
 
         <div className="table-wrap">
@@ -323,172 +221,6 @@ export default function AssignmentsPage() {
         />
       </section>
 
-      <section className="panel">
-        <div className="panel-header">
-          <h2>Manage Courier Assignments</h2>
-          <div className="filter-bar">
-            <select
-              value={inspectCourierId}
-              onChange={(e) => setInspectCourierId(e.target.value)}
-            >
-              <option value="">Select courier to inspect...</option>
-              {couriers.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-            <select
-              value={inspectStatus}
-              onChange={(e) => setInspectStatus(e.target.value)}
-            >
-              <option value="">All statuses</option>
-              <option value="ASSIGNED">ASSIGNED</option>
-              <option value="PICKED_UP">PICKED_UP</option>
-              <option value="IN_TRANSIT">IN_TRANSIT</option>
-              <option value="DELIVERED">DELIVERED</option>
-              <option value="FAILED">FAILED</option>
-              <option value="RETURNED">RETURNED</option>
-            </select>
-          </div>
-        </div>
-
-        {inspectCourierId && (
-          <>
-            <div className="panel-toolbar">
-              <div>
-                <strong>
-                  {openRun
-                    ? `Run #${openRun.id} · ${openRun.status}`
-                    : 'No planned or active run for this courier'}
-                </strong>
-                <p className="helper-text">
-                  Select assigned packages below to prepare the courier’s next run. The list locks when the courier starts it.
-                  {' '}Each package needs destination coordinates; stops are ordered from the courier’s latest GPS position when the run starts.
-                  {openRun?.status === 'PLANNED' && ` Current run has ${openRun.packages.length} package(s).`}
-                  {openRun?.status === 'ACTIVE' && ` Started ${new Date(openRun.startedAt).toLocaleString()}.`}
-                </p>
-              </div>
-              <button
-                type="button"
-                className="btn-sm btn-outline"
-                onClick={() => loadCourierPackages(inspectCourierId, inspectStatus)}
-              >
-                Refresh Run
-              </button>
-              <button
-                type="button"
-                className="btn-sm btn-primary"
-                disabled={runPackageIds.length === 0 || openRun?.status === 'ACTIVE'}
-                onClick={handleSaveRun}
-              >
-                {openRun?.status === 'PLANNED' ? 'Save Run Packages' : `Plan Run (${runPackageIds.length})`}
-              </button>
-              {openRun?.status === 'PLANNED' && (
-                <button type="button" className="btn-sm btn-outline" onClick={handleCancelRun}>
-                  Cancel Planned Run
-                </button>
-              )}
-            </div>
-            <div className="panel-toolbar">
-              <div className="filter-bar">
-                <button
-                  type="button"
-                  className="btn-sm btn-outline"
-                  disabled={selectedAssignedIds.length === 0}
-                  onClick={handleUnassign}
-                >
-                  Unassign Selected ({selectedAssignedIds.length})
-                </button>
-                <select
-                  value={reassignCourierId}
-                  onChange={(e) => setReassignCourierId(e.target.value)}
-                >
-                  <option value="">Reassign to courier...</option>
-                  {couriers
-                    .filter((c) => String(c.id) !== inspectCourierId)
-                    .map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                </select>
-                <button
-                  type="button"
-                  className="btn-sm btn-primary"
-                  disabled={!reassignCourierId || selectedAssignedIds.length === 0}
-                  onClick={handleReassign}
-                >
-                  Reassign Selected
-                </button>
-              </div>
-            </div>
-
-            <div className="table-wrap">
-              {courierPackages.length === 0 ? (
-                <p className="empty-state">No packages for this filter.</p>
-              ) : (
-                <table>
-                  <thead>
-                    <tr>
-                      <th></th>
-                      <th>Run</th>
-                      <th>Tracking #</th>
-                      <th>Customer</th>
-                      <th>City</th>
-                      <th>Status</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {courierPackages.map((pkg) => (
-                      <tr key={pkg.id}>
-                        <td>
-                          <input
-                            type="checkbox"
-                            className="checkbox"
-                            disabled={pkg.status !== 'ASSIGNED' || Boolean(pkg.tripId)}
-                            checked={selectedAssignedIds.includes(pkg.id)}
-                            onChange={() =>
-                              toggleId(
-                                pkg.id,
-                                selectedAssignedIds,
-                                setSelectedAssignedIds
-                              )
-                            }
-                          />
-                        </td>
-                        <td>
-                          {['ASSIGNED', 'PICKED_UP'].includes(pkg.status)
-                          && (!pkg.tripId || pkg.tripId === openRun?.id)
-                          && openRun?.status !== 'ACTIVE' ? (
-                            <input
-                              type="checkbox"
-                              className="checkbox"
-                              checked={runPackageIds.includes(pkg.id)}
-                              onChange={() => toggleRunPackage(pkg.id)}
-                              aria-label={`Include ${pkg.trackingNumber} in run`}
-                            />
-                          ) : pkg.tripId === openRun?.id ? (
-                            <span>{pkg.stopOrder ? `Stop ${pkg.stopOrder}` : 'In run'}</span>
-                          ) : (
-                            <span>—</span>
-                          )}
-                        </td>
-                        <td className="mono">{pkg.trackingNumber}</td>
-                        <td>{pkg.customerName}</td>
-                        <td>{pkg.city}</td>
-                        <td>
-                          <span className="badge badge-neutral">{pkg.status}</span>
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              )}
-            </div>
-          </>
-        )}
-      </section>
     </AdminLayout>
   );
 }

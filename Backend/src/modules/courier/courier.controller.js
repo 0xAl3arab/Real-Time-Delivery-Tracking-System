@@ -1,11 +1,15 @@
 import * as service from "./courier.service.js";
-import { validatePackageId, validateStatusUpdate, validateLocation } from "./courier.validation.js";
+import {
+  validateDeliveryConfirmation,
+  validateFailedDelivery,
+  validateLocation,
+  validatePackageId,
+  validateStatusUpdate,
+} from "./courier.validation.js";
 
 export async function listMyPackages(req, res) {
   const courierId = req.user.id;
-  const { status } = req.query;
-  const filters = status ? { status } : {};
-  const packages = await service.listCourierPackages(courierId, filters);
+  const packages = await service.listCourierPackages(courierId);
   res.json({ packages });
 }
 
@@ -52,26 +56,13 @@ export async function endTrip(req, res) {
 }
 
 export async function confirmDelivered(req, res) {
-  const { trackingNumber } = req.body;
-  if (!trackingNumber) {
-    return res.status(400).json({ error: "trackingNumber is required" });
-  }
+  const { trackingNumber } = validateDeliveryConfirmation(req.body);
   const result = await service.confirmDelivered(req.user.id, trackingNumber);
   res.json({ package: result.package, deliveryAttempt: result.deliveryAttempt });
 }
 
 export async function reportFailed(req, res) {
-  const { trackingNumber, reason } = req.body;
-  if (!trackingNumber) {
-    return res.status(400).json({ error: "trackingNumber is required" });
-  }
-  if (!reason) {
-    return res.status(400).json({ error: "failureReason is required" });
-  }
-  const allowedReasons = ["CUSTOMER_NOT_ANSWERING", "CUSTOMER_NOT_AT_ADDRESS", "WRONG_ADDRESS", "CUSTOMER_REFUSED", "CUSTOMER_POSTPONED", "OTHER"];
-  if (!allowedReasons.includes(reason)) {
-    return res.status(400).json({ error: `Invalid reason. Allowed: ${allowedReasons.join(", ")}` });
-  }
+  const { trackingNumber, reason } = validateFailedDelivery(req.body);
   const result = await service.reportFailed(req.user.id, trackingNumber, reason);
   res.json({ package: result.package, deliveryAttempt: result.deliveryAttempt });
 }

@@ -5,18 +5,13 @@ import { publishCourierLocation, publishPackageStatus } from "../../realtime.js"
 const ACTIVE_STATUSES = ["ASSIGNED", "PICKED_UP", "IN_TRANSIT"];
 
 const TRANSITIONS = {
-  ASSIGNED: new Set(["PICKED_UP"]),
-  PICKED_UP: new Set(),
-  IN_TRANSIT: new Set(["DELIVERED", "FAILED"]),
+  ASSIGNED: ["PICKED_UP"],
+  PICKED_UP: [],
+  IN_TRANSIT: ["DELIVERED", "FAILED"],
 };
 
-function distanceMeters(a, b) {
-  const radians = (degrees) => (degrees * Math.PI) / 180;
-  const latDelta = radians(b.lat - a.lat);
-  const lngDelta = radians(b.lng - a.lng);
-  const haversine = Math.sin(latDelta / 2) ** 2
-    + Math.cos(radians(a.lat)) * Math.cos(radians(b.lat)) * Math.sin(lngDelta / 2) ** 2;
-  return 6371000 * 2 * Math.atan2(Math.sqrt(haversine), Math.sqrt(1 - haversine));
+function isDeliveryOutcome(status) {
+  return status === "DELIVERED" || status === "FAILED";
 }
 
 export async function listCourierPackages(courierId) {
@@ -51,7 +46,7 @@ export async function updatePackageStatus(courierId, packageId, input) {
     if (pkg.assigned_to !== courierId) throw httpError(403, "This package is not assigned to you");
 
     const allowed = TRANSITIONS[pkg.status];
-    if (!allowed || !allowed.has(input.status)) {
+    if (!allowed || !allowed.includes(input.status)) {
       throw httpError(409, `Cannot change status from ${pkg.status} to ${input.status}`);
     }
 
@@ -59,20 +54,8 @@ export async function updatePackageStatus(courierId, packageId, input) {
       throw httpError(409, "This package must be included in the admin's planned run before pickup can be recorded.");
     }
 
-    if ((input.status === "DELIVERED" || input.status === "FAILED") && pkg.tripStatus !== "ACTIVE") {
+    if (isDeliveryOutcome(input.status) && pkg.tripStatus !== "ACTIVE") {
       throw httpError(409, "This package can only be resolved while its delivery run is active.");
-    }
-
-    if (input.status === "DELIVERED" || input.status === "FAILED") {
-      const { rows: nextStops } = await client.query(
-        `SELECT id FROM packages
-         WHERE trip_id = $1 AND status = 'IN_TRANSIT'
-         ORDER BY stop_order NULLS LAST, id LIMIT 1`,
-        [pkg.trip_id]
-      );
-      if (nextStops[0]?.id !== packageId) {
-        throw httpError(409, "Complete the next stop in this run before resolving another package.");
-      }
     }
 
     await client.query(
@@ -80,7 +63,7 @@ export async function updatePackageStatus(courierId, packageId, input) {
       [input.status, packageId]
     );
 
-    if (input.status === "DELIVERED" || input.status === "FAILED") {
+    if (isDeliveryOutcome(input.status)) {
       await client.query(
         `INSERT INTO delivery_attempts (package_id, driver_id, result, failure_reason)
          VALUES ($1, $2, $3, $4)`,
@@ -172,7 +155,7 @@ export async function startCourierTrip(courierId) {
 
     const runId = plannedRuns[0].id;
     const { rows: runPackages } = await client.query(
-      `SELECT id, status, lat, lng, stop_order AS "stopOrder"
+      `SELECT id, status, stop_order AS "stopOrder"
        FROM packages WHERE trip_id = $1 AND assigned_to = $2
        ORDER BY stop_order NULLS LAST, id FOR UPDATE`,
       [runId, courierId]
@@ -185,64 +168,26 @@ export async function startCourierTrip(courierId) {
       });
     }
 
-    const { rows: locationRows } = await client.query(
-      `SELECT latitude, longitude, last_location_at AS "lastLocationAt"
-       FROM delivery_profiles WHERE user_id = $1`,
-      [courierId]
-    );
-    const location = locationRows[0];
-    const locationIsFresh = location?.lastLocationAt
-      && Date.now() - new Date(location.lastLocationAt).getTime() <= 30 * 60 * 1000;
-    let current = locationIsFresh
-      && location.latitude !== null && location.latitude !== undefined
-      && location.longitude !== null && location.longitude !== undefined
-      && Number.isFinite(Number(location.latitude))
-      && Number.isFinite(Number(location.longitude))
-      ? { lat: Number(location.latitude), lng: Number(location.longitude) }
-      : null;
-    const remaining = [...runPackages];
-    const ordered = [];
-    while (remaining.length) {
-      let bestIndex = 0;
-      if (current) {
-        let bestDistance = Infinity;
-        remaining.forEach((pkg, index) => {
-          const distance = distanceMeters(current, { lat: Number(pkg.lat), lng: Number(pkg.lng) });
-          if (distance < bestDistance) {
-            bestDistance = distance;
-            bestIndex = index;
-          }
-        });
-      }
-      const [next] = remaining.splice(bestIndex, 1);
-      ordered.push(next);
-      current = { lat: Number(next.lat), lng: Number(next.lng) };
-    }
-
-    const orderedIds = ordered.map((pkg) => pkg.id);
+    const packageIds = runPackages.map((pkg) => pkg.id);
     await client.query(
       `UPDATE trips SET status = 'ACTIVE', started_at = CURRENT_TIMESTAMP WHERE id = $1`,
       [runId]
     );
     const { rows: updatedPackages } = await client.query(
-      `WITH selected AS (
-         SELECT package_id, ordinal::int AS stop_order
-         FROM unnest($2::int[]) WITH ORDINALITY AS item(package_id, ordinal)
-       )
-       UPDATE packages p
-       SET status = 'IN_TRANSIT', stop_order = selected.stop_order, updated_at = CURRENT_TIMESTAMP
-       FROM selected WHERE p.id = selected.package_id
+      `UPDATE packages p
+       SET status = 'IN_TRANSIT', updated_at = CURRENT_TIMESTAMP
+       WHERE p.id = ANY($1::int[])
        RETURNING p.id, p.tracking_number AS "trackingNumber", p.customer_name AS "customerName",
                  p.customer_phone AS "customerPhone", p.address, p.city, p.status,
                  p.stop_order AS "stopOrder", p.price AS "price", p.payment_method AS "paymentMethod",
                  p.updated_at AS "updatedAt"`,
-      [runId, orderedIds]
+      [packageIds]
     );
     const { rows: tripRows } = await client.query(
       `SELECT id, status, started_at AS "startedAt", ended_at AS "endedAt" FROM trips WHERE id = $1`,
       [runId]
     );
-    return { trip: tripRows[0], packages: updatedPackages.sort((a, b) => a.stopOrder - b.stopOrder) };
+    return { trip: tripRows[0], packages: updatedPackages };
   });
 
   for (const pkg of result.packages) {

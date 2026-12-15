@@ -1,9 +1,10 @@
-import { parsePositiveInt } from "../../utils/validation.js";
+import { badRequest, parsePagination, parsePositiveInt } from "../../utils/validation.js";
 
-function badRequest(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
+function requireText(value, message) {
+  if (typeof value !== "string" || !value.trim()) {
+    throw badRequest(message);
+  }
+  return value.trim();
 }
 
 function parseCoordinate(value, min, max, label) {
@@ -69,18 +70,10 @@ export function validateCreatePackage(body) {
     throw badRequest("Valid shopId is required");
   }
 
-  if (typeof customerName !== "string" || !customerName.trim()) {
-    throw badRequest("customerName is required");
-  }
-  if (typeof customerPhone !== "string" || !customerPhone.trim()) {
-    throw badRequest("customerPhone is required");
-  }
-  if (typeof address !== "string" || !address.trim()) {
-    throw badRequest("address is required");
-  }
-  if (typeof city !== "string" || !city.trim()) {
-    throw badRequest("city is required");
-  }
+  const cleanCustomerName = requireText(customerName, "customerName is required");
+  const cleanCustomerPhone = requireText(customerPhone, "customerPhone is required");
+  const cleanAddress = requireText(address, "address is required");
+  const cleanCity = requireText(city, "city is required");
 
   const parsedLat = parseCoordinate(latitude, -90, 90, "latitude");
   const parsedLng = parseCoordinate(longitude, -180, 180, "longitude");
@@ -111,10 +104,10 @@ export function validateCreatePackage(body) {
 
   return {
     shopId: parsedShopId,
-    customerName: customerName.trim(),
-    customerPhone: customerPhone.trim(),
-    address: address.trim(),
-    city: city.trim(),
+    customerName: cleanCustomerName,
+    customerPhone: cleanCustomerPhone,
+    address: cleanAddress,
+    city: cleanCity,
     latitude: parsedLat ?? null,
     longitude: parsedLng ?? null,
     description: typeof description === "string" && description.trim() ? description.trim() : null,
@@ -163,23 +156,12 @@ export function validateListPackagesQuery(query) {
     }
   }
 
-  const parsedPage = page === undefined ? 1 : parsePositiveInt(page);
-  if (!parsedPage) {
-    throw badRequest("page must be a positive integer");
-  }
-
-  const parsedLimit = limit === undefined ? 10 : parsePositiveInt(limit);
-  if (!parsedLimit || parsedLimit > 100) {
-    throw badRequest("limit must be an integer between 1 and 100");
-  }
-
   return {
     status: parsedStatus,
     shopId: parsedShopId,
     city: parsedCity,
     search: parsedSearch,
-    page: parsedPage,
-    limit: parsedLimit,
+    ...parsePagination(page, limit),
   };
 }
 
@@ -212,22 +194,11 @@ export function validateFailedPackagesQuery(query) {
     }
   }
 
-  const parsedPage = page === undefined ? 1 : parsePositiveInt(page);
-  if (!parsedPage) {
-    throw badRequest("page must be a positive integer");
-  }
-
-  const parsedLimit = limit === undefined ? 10 : parsePositiveInt(limit);
-  if (!parsedLimit || parsedLimit > 100) {
-    throw badRequest("limit must be an integer between 1 and 100");
-  }
-
   return {
     shopId: parsedShopId,
     courierId: parsedCourierId,
     city: parsedCity,
-    page: parsedPage,
-    limit: parsedLimit,
+    ...parsePagination(page, limit),
   };
 }
 
@@ -249,31 +220,19 @@ export function validateUpdatePackage(body) {
   const data = {};
 
   if (customerName !== undefined) {
-    if (typeof customerName !== "string" || !customerName.trim()) {
-      throw badRequest("customerName cannot be empty");
-    }
-    data.customerName = customerName.trim();
+    data.customerName = requireText(customerName, "customerName cannot be empty");
   }
 
   if (customerPhone !== undefined) {
-    if (typeof customerPhone !== "string" || !customerPhone.trim()) {
-      throw badRequest("customerPhone cannot be empty");
-    }
-    data.customerPhone = customerPhone.trim();
+    data.customerPhone = requireText(customerPhone, "customerPhone cannot be empty");
   }
 
   if (address !== undefined) {
-    if (typeof address !== "string" || !address.trim()) {
-      throw badRequest("address cannot be empty");
-    }
-    data.address = address.trim();
+    data.address = requireText(address, "address cannot be empty");
   }
 
   if (city !== undefined) {
-    if (typeof city !== "string" || !city.trim()) {
-      throw badRequest("city cannot be empty");
-    }
-    data.city = city.trim();
+    data.city = requireText(city, "city cannot be empty");
   }
 
   if (latitude !== undefined) {

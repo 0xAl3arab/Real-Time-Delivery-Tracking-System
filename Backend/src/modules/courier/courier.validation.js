@@ -1,6 +1,14 @@
 import { httpError, parsePositiveInt } from "../../utils/validation.js";
 
-const PACKAGE_STATUSES = new Set(["PICKED_UP", "DELIVERED", "FAILED"]);
+const PACKAGE_STATUSES = ["PICKED_UP", "DELIVERED", "FAILED"];
+const FAILURE_REASONS = [
+  "CUSTOMER_NOT_ANSWERING",
+  "CUSTOMER_NOT_AT_ADDRESS",
+  "WRONG_ADDRESS",
+  "CUSTOMER_REFUSED",
+  "CUSTOMER_POSTPONED",
+  "OTHER",
+];
 
 export function validatePackageId(rawId) {
   const id = parsePositiveInt(rawId);
@@ -10,7 +18,7 @@ export function validatePackageId(rawId) {
 
 export function validateStatusUpdate(body) {
   const status = body?.status;
-  if (!PACKAGE_STATUSES.has(status)) {
+  if (!PACKAGE_STATUSES.includes(status)) {
     throw httpError(400, "Status must be PICKED_UP, DELIVERED, or FAILED. Starting a run moves its packages into transit.");
   }
   if (status === "FAILED") {
@@ -33,4 +41,26 @@ export function validateLocation(body) {
     throw httpError(400, "Invalid longitude");
   }
   return { latitude, longitude };
+}
+
+export function validateDeliveryConfirmation(body) {
+  const { trackingNumber } = body;
+  if (!trackingNumber) {
+    throw httpError(400, "trackingNumber is required");
+  }
+  return { trackingNumber };
+}
+
+export function validateFailedDelivery(body) {
+  const { trackingNumber, reason } = body;
+  if (!trackingNumber) {
+    throw httpError(400, "trackingNumber is required");
+  }
+  if (!reason) {
+    throw httpError(400, "failureReason is required");
+  }
+  if (!FAILURE_REASONS.includes(reason)) {
+    throw httpError(400, `Invalid reason. Allowed: ${FAILURE_REASONS.join(", ")}`);
+  }
+  return { trackingNumber, reason };
 }

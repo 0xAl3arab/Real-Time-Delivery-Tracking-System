@@ -5,30 +5,61 @@ import { updateCourierLocation } from "./modules/courier/courier.service.js";
 
 let io = null;
 
+function hasValidCoordinates(latitude, longitude) {
+  const validLatitude = Number.isFinite(latitude) && latitude >= -90 && latitude <= 90;
+  const validLongitude = Number.isFinite(longitude) && longitude >= -180 && longitude <= 180;
+  return validLatitude && validLongitude;
+}
+
+function getTrackingLocation(packageInfo) {
+  if (packageInfo.status !== "IN_TRANSIT") return null;
+  if (packageInfo.latitude === null || packageInfo.longitude === null) return null;
+
+  return {
+    latitude: packageInfo.latitude,
+    longitude: packageInfo.longitude,
+    lastLocationAt: packageInfo.lastLocationAt,
+  };
+}
+
 function allowedSocketOrigins() {
   const configured = process.env.CLIENT_URL
     ? process.env.CLIENT_URL.split(",").map((origin) => origin.trim())
     : ["http://localhost:5173"];
-  const origins = new Set(configured);
+  const origins = [];
+
   for (const origin of configured) {
+    if (!origins.includes(origin)) {
+      origins.push(origin);
+    }
+
     try {
       const url = new URL(origin);
       if (url.hostname === "localhost" || url.hostname === "127.0.0.1") {
         url.hostname = url.hostname === "localhost" ? "127.0.0.1" : "localhost";
-        origins.add(url.origin);
+        if (!origins.includes(url.origin)) {
+          origins.push(url.origin);
+        }
       }
     } catch {
       // Keep malformed configured origins out of the CORS allowlist.
     }
   }
-  return [...origins];
+  return origins;
 }
 
 async function authenticateCourierSocket(socket) {
   if (socket.data.user?.role === "DELIVERY") return socket.data.user;
   const cookieHeader = socket.handshake.headers.cookie || "";
-  const token = cookieHeader.split(";").map((part) => part.trim())
-    .find((part) => part.startsWith("token="))?.slice("token=".length);
+  const cookies = cookieHeader.split(";");
+  let token = null;
+  for (const cookie of cookies) {
+    const trimmedCookie = cookie.trim();
+    if (trimmedCookie.startsWith("token=")) {
+      token = trimmedCookie.slice("token=".length);
+      break;
+    }
+  }
   if (!token) return null;
 
   try {
@@ -63,8 +94,7 @@ export function initRealtime(httpServer) {
         acknowledge?.({ ok: false, error: "Delivery courier access required" });
         return;
       }
-      if (!Number.isFinite(latitude) || latitude < -90 || latitude > 90
-        || !Number.isFinite(longitude) || longitude < -180 || longitude > 180) {
+      if (!hasValidCoordinates(latitude, longitude)) {
         acknowledge?.({ ok: false, error: "Invalid GPS coordinates" });
         return;
       }
@@ -105,14 +135,7 @@ export function initRealtime(httpServer) {
 
         acknowledge?.({
           ok: true,
-          location: rows[0].status === "IN_TRANSIT"
-            && rows[0].latitude !== null && rows[0].longitude !== null
-            ? {
-                latitude: rows[0].latitude,
-                longitude: rows[0].longitude,
-                lastLocationAt: rows[0].lastLocationAt,
-              }
-            : null,
+          location: getTrackingLocation(rows[0]),
         });
       } catch (error) {
         acknowledge?.({ ok: false, error: "Unable to subscribe to tracking updates" });

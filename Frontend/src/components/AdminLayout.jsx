@@ -29,6 +29,9 @@ export default function AdminLayout({ title, subtitle, children }) {
           <NavLink to="/admin/assignments" className="nav-link">
             Assignments
           </NavLink>
+          <NavLink to="/admin/runs" className="nav-link">
+            Delivery Runs
+          </NavLink>
           <NavLink to="/admin/failed" className="nav-link">
             Failed Deliveries
           </NavLink>

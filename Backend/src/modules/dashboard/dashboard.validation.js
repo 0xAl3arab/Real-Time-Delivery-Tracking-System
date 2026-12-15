@@ -1,12 +1,6 @@
-import { parsePositiveInt } from "../../utils/validation.js";
+import { badRequest, parsePagination, parsePositiveInt } from "../../utils/validation.js";
 
 const HISTORY_STATUSES = ["DELIVERED", "FAILED", "RETURNED"];
-
-function badRequest(message) {
-  const error = new Error(message);
-  error.status = 400;
-  return error;
-}
 
 function parseDateBoundary(raw, isEnd) {
   if (raw === undefined) return undefined;
@@ -16,11 +10,13 @@ function parseDateBoundary(raw, isEnd) {
 
   const trimmed = raw.trim();
   const isDateOnly = /^\d{4}-\d{2}-\d{2}$/.test(trimmed);
-  const date = new Date(
-    isDateOnly
-      ? `${trimmed}${isEnd ? "T23:59:59.999Z" : "T00:00:00.000Z"}`
-      : trimmed
-  );
+  let dateValue = trimmed;
+  if (isDateOnly) {
+    const time = isEnd ? "T23:59:59.999Z" : "T00:00:00.000Z";
+    dateValue = `${trimmed}${time}`;
+  }
+
+  const date = new Date(dateValue);
 
   if (Number.isNaN(date.getTime())) {
     throw badRequest(`Invalid date: ${raw}`);
@@ -86,23 +82,12 @@ export function validateHistoryQuery(query) {
     }
   }
 
-  const parsedPage = page === undefined ? 1 : parsePositiveInt(page);
-  if (!parsedPage) {
-    throw badRequest("page must be a positive integer");
-  }
-
-  const parsedLimit = limit === undefined ? 10 : parsePositiveInt(limit);
-  if (!parsedLimit || parsedLimit > 100) {
-    throw badRequest("limit must be an integer between 1 and 100");
-  }
-
   return {
     startDate,
     endDate,
     courierId: parsedCourierId,
     shopId: parsedShopId,
     status: parsedStatus,
-    page: parsedPage,
-    limit: parsedLimit,
+    ...parsePagination(page, limit),
   };
 }
