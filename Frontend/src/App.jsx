@@ -1,5 +1,5 @@
 import { useEffect } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from 'react-router-dom';
+import { BrowserRouter, Route, Routes, useLocation } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
 import { AuthProvider } from './context/AuthContext';
 import AdminDashboard from './pages/AdminDashboard';
@@ -18,7 +18,6 @@ const PAGE_TITLES = {
   '/login': 'Sign In',
   '/track': 'Track a Package',
   '/courier': 'Courier Portal',
-  '/courier/portal': 'Courier Portal',
   '/admin': 'Dashboard',
   '/admin/couriers': 'Couriers',
   '/admin/shops': 'Shops',
@@ -43,6 +42,7 @@ function PageTitle() {
 function App() {
   return (
     <AuthProvider>
+      //Makes the URL control which page shows; routing hooks/components must be inside it
       <BrowserRouter>
         <PageTitle />
         <Routes>
@@ -53,14 +53,6 @@ function App() {
             element={
               <ProtectedRoute allowedRoles={['DELIVERY']}>
                 <CourierPortal />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/courier/portal"
-            element={
-              <ProtectedRoute allowedRoles={['DELIVERY']}>
-                <Navigate to="/courier" replace />
               </ProtectedRoute>
             }
           />
@@ -128,7 +120,17 @@ function App() {
               </ProtectedRoute>
             }
           />
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route
+            path="*"
+            element={
+              <main className="tracking-shell">
+                <section className="tracking-card">
+                  <h1>Page not found</h1>
+                  <p>The page you requested does not exist.</p>
+                </section>
+              </main>
+            }
+          />
         </Routes>
       </BrowserRouter>
     </AuthProvider>
