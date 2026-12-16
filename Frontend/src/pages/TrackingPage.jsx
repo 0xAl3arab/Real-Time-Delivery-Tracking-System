@@ -4,6 +4,8 @@ import BrandMark from '../components/BrandMark';
 import TrackingRouteMap from '../components/TrackingRouteMap';
 import { trackingSocket } from '../realtime';
 
+
+//define the normal package journey and a helper that styles each step in the progress bar
 const STEPS = ['RECEIVED', 'ASSIGNED', 'PICKED_UP', 'IN_TRANSIT', 'DELIVERED'];
 
 function getStepClassName(isReached, isCurrent) {
@@ -20,6 +22,7 @@ export default function TrackingPage() {
   const [error, setError] = useState('');
   const [liveLocation, setLiveLocation] = useState(null);
   const [socketConnected, setSocketConnected] = useState(trackingSocket.connected);
+ // work out which progress step is active (-1 for FAILED/RETURNED or no package
   const currentStepIndex = packageInfo ? STEPS.indexOf(packageInfo.status) : -1;
 
   useEffect(() => {
@@ -29,16 +32,22 @@ export default function TrackingPage() {
     function onDisconnect() {
       setSocketConnected(false);
     }
+    //.on('connect', ...): Listen for the connect event.
     trackingSocket.on('connect', onConnect);
     trackingSocket.on('disconnect', onDisconnect);
     return () => {
+      //to prevent old listeners 
       trackingSocket.off('connect', onConnect);
       trackingSocket.off('disconnect', onDisconnect);
     };
   }, []);
 
+
   useEffect(() => {
+    //?. optionalchaining no errors if undefined or null
     if (!packageInfo?.trackingNumber) return undefined;
+    
+    //The current value of packageInfo
 
     function onStatus(update) {
       setPackageInfo((current) => {
@@ -54,38 +63,51 @@ export default function TrackingPage() {
       setLiveLocation({
         latitude: update.latitude,
         longitude: update.longitude,
-        lastLocationAt: update.lastLocationAt,
+        lastLocationAt: update.lastLocationAt,//time of last loc
       });
     }
-
+    //socker cleint instance Sends an event to the server.
     trackingSocket.emit(
       'tracking:subscribe',
       { trackingNumber: packageInfo.trackingNumber },
+      //callback function to handle the server response
       (response) => {
         if (response?.ok && response.location) setLiveLocation(response.location);
         if (response && !response.ok) setError(response.error);
       }
     );
+    //registers listeners that wait for server events
     trackingSocket.on('tracking:status', onStatus);
     trackingSocket.on('tracking:location', onLocation);
-
+    //clearn up funct
     return () => {
+      //unssub and stop tracking after changing the num 
+      //send to backend
       trackingSocket.emit('tracking:unsubscribe', {
         trackingNumber: packageInfo.trackingNumber,
       });
+      //we only want to remove the listener registered by this effect, not every listener for that event.
       trackingSocket.off('tracking:status', onStatus);
       trackingSocket.off('tracking:location', onLocation);
     };
   }, [packageInfo?.trackingNumber]);
 
+
+
+
+
+  //Because we need to send a request to the backend and wait for its response. This operation takes time.
   async function handleSubmit(e) {
+    //no refresh
     e.preventDefault();
     setLoading(true);
     setError('');
     setPackageInfo(null);
     try {
       const data = await getPublicTrackingInfo(trackingNumber);
+      
       setLiveLocation(data.package.courierLocation || null);
+      //courrier location initialisation optional
       setPackageInfo(data.package);
     } catch (err) {
       setError(err.message);

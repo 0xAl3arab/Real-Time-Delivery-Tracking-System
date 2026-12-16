@@ -118,7 +118,12 @@ export async function listCourierHistory(courierId) {
     `SELECT da.id, da.result, da.trip_id AS "tripId", da.failure_reason AS "failureReason", da.attempted_at AS "attemptedAt",
             p.id AS "packageId", p.tracking_number AS "trackingNumber",
             p.customer_name AS "customerName", p.address, p.city,
-            p.price AS "price", t.id AS "runId"
+            p.price AS "price", COALESCE(t.id, da.trip_id, p.trip_id) AS "runId",
+            da.trip_id IS NULL AND p.trip_id IS NULL AND da.attempted_at < (
+              SELECT MIN(first_run.started_at)
+              FROM trips first_run
+              WHERE first_run.courier_id = da.driver_id
+            ) AS "beforeRunTracking"
      FROM delivery_attempts da
      JOIN packages p ON p.id = da.package_id
      LEFT JOIN trips t ON t.id = da.trip_id

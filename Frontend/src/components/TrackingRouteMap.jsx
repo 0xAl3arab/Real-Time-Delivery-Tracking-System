@@ -197,14 +197,14 @@ export default function TrackingRouteMap({ destination, courierLocation }) {
         type: 'line',
         source: 'tracking-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#092f55', 'line-width': 15 },
+        paint: { 'line-color': '#263c48', 'line-width': 15 },
       });
       map.addLayer({
         id: 'tracking-route-line',
         type: 'line',
         source: 'tracking-route',
         layout: { 'line-join': 'round', 'line-cap': 'round' },
-        paint: { 'line-color': '#0878f9', 'line-width': 9 },
+        paint: { 'line-color': '#526e7d', 'line-width': 9 },
       });
       const currentDestination = destinationRef.current;
       if (currentDestination) {

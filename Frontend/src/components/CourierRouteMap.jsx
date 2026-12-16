@@ -75,11 +75,11 @@ function makeCourierMarker() {
 
 function styleCourierRoute(map) {
   if (map?.getLayer('route')) {
-    map.setPaintProperty('route', 'line-color', '#0878f9');
+    map.setPaintProperty('route', 'line-color', '#526e7d');
     map.setPaintProperty('route', 'line-width', 10);
   }
   if (map?.getLayer('route-border')) {
-    map.setPaintProperty('route-border', 'line-color', '#092f55');
+    map.setPaintProperty('route-border', 'line-color', '#263c48');
     map.setPaintProperty('route-border', 'line-width', 17);
   }
 }
@@ -537,7 +537,7 @@ export default function CourierRouteMap({ destination, currentPosition, location
           source: 'courier-other-destinations',
           paint: {
             'circle-radius': 8,
-            'circle-color': '#f59e0b',
+            'circle-color': '#8f7650',
             'circle-stroke-width': 2,
             'circle-stroke-color': '#fff',
           },
@@ -552,8 +552,8 @@ export default function CourierRouteMap({ destination, currentPosition, location
           type: 'geojson',
           data: { type: 'FeatureCollection', features: [] },
         });
-        map.addLayer({ id: 'courier-destination-halo', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 12, 'circle-color': '#fff', 'circle-stroke-width': 3, 'circle-stroke-color': '#b42318' } });
-        map.addLayer({ id: 'courier-destination-dot', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 5, 'circle-color': '#b42318' } });
+        map.addLayer({ id: 'courier-destination-halo', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 12, 'circle-color': '#fbfbf9', 'circle-stroke-width': 3, 'circle-stroke-color': '#a45648' } });
+        map.addLayer({ id: 'courier-destination-dot', type: 'circle', source: 'courier-destination', paint: { 'circle-radius': 5, 'circle-color': '#a45648' } });
       }
       const destinationData = destinationPoint
         ? {

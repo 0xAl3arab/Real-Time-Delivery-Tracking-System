@@ -1,0 +1,247 @@
+\documentclass[10pt,a4paper]{article}
+
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[french]{babel}
+\usepackage{lmodern}
+\usepackage[a4paper,margin=2.35cm]{geometry}
+\usepackage{graphicx}
+\usepackage{array}
+\usepackage{microtype}
+\usepackage{setspace}
+\usepackage[hidelinks]{hyperref}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta,positioning}
+
+\setstretch{1.04}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.45em}
+\setcounter{tocdepth}{2}
+
+% Remplacer les fichiers logo-universite.png et logo-ecole.png par les logos.
+% Les emplacements encadres restent visibles tant que les fichiers sont absents.
+\newcommand{\logoplaceholder}[2]{%
+  \IfFileExists{#1}{%
+    \includegraphics[width=3.6cm,height=2.1cm,keepaspectratio]{#1}%
+  }{%
+    \fbox{\parbox[c][2.1cm][c]{3.6cm}{\centering #2\\Emplacement du logo}}%
+  }%
+}
+
+\begin{document}
+
+\begin{titlepage}
+  \centering
+  \vspace*{0.8cm}
+  \begin{minipage}[c]{0.45\textwidth}
+    \centering\logoplaceholder{logo-universite.png}{Logo université}
+  \end{minipage}\hfill
+  \begin{minipage}[c]{0.45\textwidth}
+    \centering\logoplaceholder{logo-ecole.png}{Logo école}
+  \end{minipage}
+
+  \vspace{1.5cm}
+  {\Large Projet\\[0.25cm]}
+  {\large Module WebModern\\[1.5cm]}
+  {\Huge\bfseries Système de gestion et de suivi des livraisons\\[0.5cm]}
+  {\Large Application web avec suivi en temps réel\\[1.4cm]}
+
+  \rule{0.78\textwidth}{0.5pt}\\[1cm]
+  \begin{tabular}{>{\bfseries}p{4.5cm}p{7cm}}
+    Enseignant : & Pr. Abdessamad Jarrar \\
+    Étudiant : & Abdelali ITTAS \\
+    Binôme : & Saad BENAABOUDI \\
+    Semestre : & S9 \\
+    Année universitaire : & 2026/2027 \\
+  \end{tabular}
+  \vfill
+  {\large Année universitaire 2026/2027}
+\end{titlepage}
+
+\pagenumbering{roman}
+\tableofcontents
+\listoffigures
+\clearpage
+\pagenumbering{arabic}
+
+\section*{Résumé}
+\addcontentsline{toc}{section}{Résumé}
+Ce projet consiste à réaliser une application web de gestion des livraisons et de suivi des colis. Elle met en relation trois acteurs : l’administration, les livreurs et les destinataires. L’administration gère les boutiques, les colis, les livreurs et les tournées. Le livreur consulte les colis de sa tournée, met à jour leur état et partage sa position pendant une livraison. Le destinataire peut consulter publiquement l’avancement d’un colis à l’aide de son numéro de suivi.
+
+L’application repose sur une interface React, une API Node.js et Express, une base PostgreSQL et Socket.IO pour les échanges en temps réel. Les tournées regroupent les colis confiés à un livreur pour une session de livraison. Le rapport présente le contexte, les fonctionnalités, les choix techniques, les principales données et le fonctionnement général du système.
+
+\section{Introduction}
+
+\subsection{Contexte}
+Le suivi d’une livraison demande la coordination de plusieurs informations : le colis, la boutique expéditrice, le destinataire, le livreur et l’état de l’expédition. Lorsque ces informations sont dispersées ou communiquées manuellement, l’administration peut difficilement savoir quels colis sont prêts, en cours de livraison ou en échec. Le destinataire, de son côté, ne dispose pas toujours d’un moyen simple pour vérifier l’avancement de sa commande.
+
+Le projet propose une application centralisée qui conserve les données des livraisons et fournit une interface adaptée à chaque acteur. Elle facilite la préparation des tournées et permet de communiquer les changements de statut et de position sans recharger manuellement le suivi public.
+
+\subsection{Problématique et objectifs}
+La problématique principale est de rendre lisible et cohérent le parcours d’un colis, depuis sa création jusqu’à sa livraison ou son retour. L’application doit également clarifier la relation entre les colis, le livreur et la tournée à laquelle ils appartiennent.
+
+Les objectifs sont de centraliser la gestion des colis, de permettre une affectation contrôlée, de regrouper les livraisons d’un livreur dans une tournée, de suivre les tentatives de livraison et de proposer au destinataire un suivi public actualisé. Le projet vise aussi à séparer les responsabilités de l’interface, de l’API et de la base de données.
+
+Le périmètre comprend la gestion opérationnelle et le suivi public. Il ne cherche pas à remplacer les systèmes de paiement, les outils comptables complets ou l’organisation logistique d’un transporteur à grande échelle. Le montant à collecter est conservé au niveau du colis pour être consulté par l’administration et le livreur. Cette délimitation garde l’application centrée sur le parcours de livraison.
+
+\section{Acteurs et fonctionnalités}
+
+\subsection{Administration}
+L’administration est chargée de maintenir les données de référence et d’organiser les livraisons. Elle gère les boutiques et les comptes des livreurs, crée les colis, renseigne les informations du destinataire et consulte les tableaux de bord. Elle affecte les colis à un livreur, sélectionne les colis à réunir dans une tournée, puis peut consulter les tournées et leur contenu.
+
+Les pages d’administration donnent également accès aux colis échoués ou retournés, à l’historique des tentatives, aux indicateurs de livraison et à des exports CSV. Les accès correspondants sont protégés par le rôle administrateur.
+
+L’affectation et la préparation de tournée sont deux étapes complémentaires. L’affectation définit le livreur responsable du colis. La préparation décide quels colis affectés seront regroupés pour une même session. Cette distinction permet à l’administrateur de traiter plusieurs colis ensemble tout en conservant une vue dédiée sur chaque tournée. Les tableaux et filtres aident à retrouver les colis par statut, livreur ou tournée.
+
+\subsection{Livreur}
+Le livreur utilise un espace dédié après authentification. Il consulte la tournée préparée pour lui et les colis qui la composent. Avant le départ, il confirme la récupération des colis. La tournée peut commencer lorsque tous les colis prévus sont récupérés. Une fois commencée, la liste est verrouillée afin de conserver une tournée stable.
+
+Pendant la tournée, le livreur choisit le colis qu’il traite et met à jour son statut. Il peut indiquer qu’un colis a été livré ou signaler un échec avec un motif. Un colis en échec peut être retenté dans sa tournée active, ou retourné au dépôt pour une nouvelle affectation. Le livreur peut consulter son historique de livraisons et partager sa position GPS pendant une tournée active.
+
+Le choix du prochain arrêt reste une décision du livreur : l’application présente la liste de sa tournée et les informations utiles pour chaque destinataire. La carte aide à visualiser la destination et le trajet. Lorsque le livreur déclare un échec, l’interface demande un motif afin que l’administration puisse comprendre la situation. La distinction entre nouvelle tentative et retour au dépôt évite de libérer par erreur un colis qui doit rester dans sa tournée.
+
+\subsection{Destinataire}
+Le destinataire n’a pas besoin de compte. Il saisit le numéro de suivi figurant sur le colis pour connaître le statut, la boutique, la ville et les événements de livraison disponibles. Lorsque le colis est en cours de livraison et que la position du livreur est connue, la page affiche une carte et la position la plus récente. Les données personnelles non nécessaires au suivi public ne sont pas exposées.
+
+La recherche de suivi est une fonction publique particulièrement exposée, car elle peut être appelée par un grand nombre de visiteurs sans authentification. Le backend lui applique donc une limitation de fréquence décrite dans la section consacrée à la sécurité. Cette règle protège l’API contre les recherches répétées et contribue à préserver sa disponibilité.
+
+\section{Organisation d’une livraison}
+
+\subsection{Colis et tournée}
+Une tournée, également appelée run dans le code, représente un groupe de colis confiés à un livreur pour une session de livraison. Le colis conserve un identifiant de tournée et un ordre d’arrêt. Cette relation permet de savoir à quelle tournée appartient le colis, quel livreur est responsable de l’exécution et quelles autres livraisons sont regroupées avec lui.
+
+La préparation est effectuée par l’administration. Elle choisit le livreur et les colis à inclure. Un livreur ne peut avoir qu’une tournée planifiée ou active à la fois. Après la fin de la tournée, l’administration peut préparer une nouvelle tournée pour ce livreur. Cette règle évite de mélanger des colis de sessions différentes.
+
+\subsection{Cycle de vie}
+Le parcours usuel d’un colis est le suivant : réception, affectation, récupération par le livreur, mise en transit, puis livraison réussie. Une tentative infructueuse produit un enregistrement comprenant son résultat, sa date et, si nécessaire, son motif. Le choix de retenter conserve le colis dans sa tournée active. Le retour au dépôt enlève le livreur et la tournée du colis afin qu’il puisse être affecté ultérieurement.
+
+La tournée passe par les états planifiée, active et terminée. Elle ne peut être terminée tant qu’il reste des colis non résolus. Ce contrôle évite qu’une tournée soit fermée alors que des colis restent à livrer ou nécessitent une décision.
+
+Le statut du colis et celui de la tournée sont distincts : un colis peut être livré alors que d’autres colis de la même tournée restent en cours. La tournée n’est terminée qu’après résolution de tous ses colis. Les tentatives sont enregistrées séparément afin de garder la trace des échecs précédant une réussite ou un retour. La figure~\ref{fig:workflow} résume le parcours opérationnel.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=0.38cm,
+  step/.style={draw, rectangle, rounded corners=2pt, align=center, text width=2.65cm, minimum height=0.62cm, font=\footnotesize},
+  arrow/.style={-{Latex[length=1.8mm]}, thick}
+]
+  \node[step] (assign) {Colis affectés};
+  \node[step, below=of assign] (plan) {Tournée préparée par l’administration};
+  \node[step, below=of plan] (pickup) {Livreur récupère tous les colis};
+  \node[step, below=of pickup] (start) {Démarrage de la tournée};
+  \node[step, below left=0.8cm and 0.35cm of start] (delivered) {Livré : résultat enregistré};
+  \node[step, below right=0.8cm and 0.35cm of start] (failed) {Échec : motif enregistré};
+  \node[step, below=of failed] (retry) {Nouvelle tentative dans la tournée};
+  \node[step, below=1.65cm of start] (finish) {Tous les colis résolus : fin de tournée};
+  \draw[arrow] (assign) -- (plan);
+  \draw[arrow] (plan) -- (pickup);
+  \draw[arrow] (pickup) -- (start);
+  \draw[arrow] (start) -- (delivered);
+  \draw[arrow] (start) -- (failed);
+  \draw[arrow] (failed) -- (retry);
+  \draw[arrow] (retry.east) -- ++(0.35,0) |- (start.east);
+  \draw[arrow] (delivered) -- (finish);
+\end{tikzpicture}
+\caption{Préparation et déroulement d’une tournée de livraison.}
+\label{fig:workflow}
+\end{figure}
+
+\section{Architecture technique}
+
+\subsection{Vue d’ensemble}
+Le système adopte une architecture client-serveur en trois parties. Le navigateur exécute l’interface React. Il communique avec l’API HTTP du backend pour consulter ou modifier les données. Le backend applique les règles métier et interroge PostgreSQL. Un canal Socket.IO complète l’API HTTP pour diffuser les changements de statut et de position en temps réel.
+
+La figure~\ref{fig:architecture} présente ces échanges. Les pages web ne communiquent pas directement avec PostgreSQL : l’API est l’intermédiaire qui valide les demandes et applique les autorisations. Socket.IO sert aux notifications rapides; les requêtes HTTP restent utilisées pour la connexion, les recherches et les opérations de gestion classiques.
+
+\begin{figure}[htbp]
+\centering
+\begin{tikzpicture}[
+  node distance=1.0cm and 1.0cm,
+  box/.style={draw, rectangle, rounded corners=2pt, align=center, text width=3.0cm, minimum height=1.0cm, font=\footnotesize},
+  arrow/.style={-{Latex[length=1.8mm]}, thick}
+]
+  \node[box] (web) {Navigateur\\React et cartes};
+  \node[box, right=of web] (server) {Backend\\Express et Socket.IO};
+  \node[box, right=of server] (db) {Base de données\\PostgreSQL};
+  \draw[arrow] (web) -- node[above,font=\scriptsize]{HTTP et événements} (server);
+  \draw[arrow] (server) -- node[above,font=\scriptsize]{requêtes SQL} (db);
+  \draw[arrow] (db) -- node[below,font=\scriptsize]{résultats} (server);
+  \draw[arrow] (server) to[bend right=30] node[below,font=\scriptsize]{réponses et mises à jour} (web);
+\end{tikzpicture}
+\caption{Architecture générale de l’application.}
+\label{fig:architecture}
+\end{figure}
+
+\begin{center}
+\begin{tabular}{|p{3.2cm}|p{10cm}|}
+\hline
+\textbf{Partie} & \textbf{Technologies et responsabilités} \\
+\hline
+Interface web & React 19 et Vite pour les pages, formulaires, tableaux et cartes. \\
+\hline
+Serveur & Node.js et Express 5 pour les routes HTTP, les contrôles d’accès et les règles métier. \\
+\hline
+Données & PostgreSQL pour les utilisateurs, boutiques, colis, tournées et tentatives. \\
+\hline
+Temps réel & Socket.IO pour transmettre les positions et les statuts aux clients abonnés. \\
+\hline
+Cartographie & MapLibre GL JS avec OpenFreeMap pour les cartes; Valhalla et Ferrostar pour le calcul et le guidage des itinéraires. \\
+\hline
+Développement & Docker Compose fournit PostgreSQL pour l’environnement local. \\
+\hline
+\end{tabular}
+\end{center}
+
+\subsection{Frontend}
+Le frontend est organisé autour de pages correspondant aux espaces utilisateur, de composants réutilisables, de modules d’accès à l’API et d’un contexte d’authentification. Les pages d’administration couvrent la gestion des données et le suivi opérationnel. La page livreur réunit la tournée, ses colis, la carte et l’historique. La page publique permet la recherche par numéro de suivi.
+
+Les appels HTTP sont regroupés dans des modules API. Les composants de carte affichent les lieux utiles et la route. Sur la page du livreur, le navigateur utilise la géolocalisation lorsque celle-ci est autorisée. La carte de suivi public reçoit la position de départ depuis la réponse HTTP, puis les changements par socket.
+
+React découpe l’interface en composants afin de réutiliser les éléments communs, par exemple les tableaux, les formulaires, la pagination et les cartes. Le routeur associe une adresse à une page. Le contexte d’authentification garde en mémoire l’utilisateur connecté et permet aux pages protégées de vérifier son rôle. Vite fournit le serveur de développement et produit les fichiers destinés à la distribution.
+
+\subsection{Backend et API}
+Le backend sépare les routes, les contrôleurs et les services par domaine fonctionnel : authentification, boutiques, livreurs, colis, affectations, tableau de bord et suivi. Une route reçoit la requête, le contrôleur prépare la réponse et le service réalise le traitement métier ainsi que les requêtes SQL.
+
+Les routes principales sont regroupées sous les préfixes \texttt{/api/auth}, \texttt{/api/shops}, \texttt{/api/couriers}, \texttt{/api/packages}, \texttt{/api/assignments}, \texttt{/api/courier}, \texttt{/api/dashboard} et \texttt{/api/tracking}. Les opérations de création ou de mise à jour passent par des requêtes HTTP. Le suivi public utilise un numéro de suivi et ne requiert pas de connexion.
+
+La validation des entrées est effectuée côté serveur, même si le frontend vérifie aussi les formulaires pour guider l’utilisateur. Cette validation est essentielle puisque toute personne peut envoyer une requête HTTP sans passer par l’interface. Les services backend regroupent les requêtes SQL et les règles métier, par exemple le contrôle de l’appartenance d’un colis à une tournée active avant d’enregistrer une tentative.
+
+\subsection{Temps réel et position GPS}
+Lorsqu’un livreur autorise la géolocalisation, son navigateur transmet ses coordonnées au serveur. Le backend vérifie les coordonnées, enregistre la dernière position dans le profil du livreur, puis émet un événement Socket.IO pour chaque colis en transit associé à ce livreur.
+
+La page de suivi public recherche d’abord le colis par HTTP. Cette réponse peut contenir la dernière position persistée dans la base. Ensuite, le navigateur s’abonne au canal de suivi correspondant au numéro du colis. Le serveur retourne un instantané de la position au moment de l’abonnement et diffuse les positions suivantes par événement. L’API fournit donc une position initiale, tandis que le socket maintient l’affichage à jour.
+
+\section{Modèle de données}
+
+La base de données repose principalement sur les tables suivantes : \texttt{users} contient les comptes et leurs rôles; \texttt{delivery\_profiles} contient les informations propres aux livreurs et leur dernière position; \texttt{shops} contient les boutiques; \texttt{packages} contient les données d’expédition et le lien vers le livreur et la tournée; \texttt{trips} représente les tournées; \texttt{delivery\_attempts} enregistre les résultats des tentatives.
+
+Un colis peut être relié à une boutique, à un livreur et à une tournée. Une tournée appartient à un livreur et rassemble plusieurs colis. Chaque tentative concerne un colis et un livreur; lorsqu’elle est réalisée dans une tournée, son identifiant de tournée est également conservé. Cette structure permet de consulter l’état courant d’un colis tout en gardant l’historique des tentatives.
+
+Les contraintes de la base et les contrôles du backend limitent les incohérences. Les identifiants relient les enregistrements et les statuts sont contrôlés par les règles métier. Les mises à jour impliquant plusieurs données importantes, comme la création d’une tournée, utilisent des transactions afin que l’ensemble de l’opération soit validé ou annulé.
+
+Ce modèle distingue l’état courant du colis de l’historique de ses événements. Le champ de statut dans \texttt{packages} indique la situation actuelle. La table \texttt{delivery\_attempts} permet de conserver plusieurs résultats pour un même colis. Le lien vers la tournée dans la tentative rend possible une consultation rétrospective du groupe de livraisons concerné. Les clés étrangères protègent les relations entre les entités et définissent le comportement à adopter lors de suppressions.
+
+\section{Sécurité, limitation de fréquence et fiabilité}
+
+L’authentification utilise un jeton JWT placé dans un cookie HTTP-only. Ce type de cookie empêche le code JavaScript de la page de lire directement le jeton. Les mots de passe sont stockés sous forme de condensat calculé avec bcrypt. Les routes protégées vérifient la connexion et le rôle requis, notamment administrateur ou livreur.
+
+Avant une modification, le serveur vérifie que le colis appartient bien au livreur connecté et que le changement de statut respecte le cycle autorisé. Les coordonnées GPS sont validées avant leur enregistrement. Les opérations sensibles sur une tournée et ses colis s’appuient sur des transactions SQL.
+
+Le suivi public ne renvoie que les informations nécessaires à la consultation du colis. Le serveur associe les événements de position au numéro de suivi et n’émet une position que pour les colis en transit. Le déploiement réel doit toutefois utiliser des secrets robustes, une configuration adaptée à HTTPS et des paramètres de production distincts de ceux de développement.
+
+\subsection{Limitation des recherches publiques}
+La route \texttt{GET /api/tracking/:trackingNumber} est protégée par \texttt{express-rate-limit}. La configuration actuelle limite une adresse cliente à 20 recherches pendant une fenêtre d’une minute. En cas de dépassement, l’API refuse temporairement les demandes et renvoie un message indiquant qu’il faut attendre avant de réessayer. Les en-têtes standard de limitation sont activés et les anciens en-têtes ne le sont pas.
+
+Cette limite est appliquée au backend, et non uniquement dans le navigateur. Un compteur côté interface pourrait être contourné en envoyant directement des requêtes à l’API. Le serveur constitue donc le point de contrôle fiable. La règle cible le suivi par numéro de colis, qui est la fonction publique la plus exposée. Elle ne bloque pas les mises à jour Socket.IO déjà établies et ne remplace pas les protections d’infrastructure nécessaires à un déploiement à grande échelle. En production, la stratégie de comptage doit aussi être adaptée si plusieurs instances du backend sont utilisées, afin qu’elles partagent le même compteur.
+
+\subsection{Fiabilité des opérations}
+Les transactions assurent qu’une opération composée de plusieurs requêtes n’est pas partiellement enregistrée. Par exemple, lors de la préparation d’une tournée, les colis sont vérifiés puis reliés à cette tournée au sein d’une même transaction. Si un contrôle échoue, les changements sont annulés. Les erreurs sont renvoyées au frontend pour être présentées à l’utilisateur sans perdre la cohérence des données.
+
+\section{Conclusion et perspectives}
+
+Le projet fournit une base fonctionnelle pour organiser des livraisons depuis la création d’un colis jusqu’à son résultat final. La séparation entre administration, livreur et destinataire rend les responsabilités plus claires. Le modèle de tournée regroupe plusieurs colis sous un même livreur et conserve la trace des tentatives. L’association d’une API HTTP avec Socket.IO permet de combiner consultation classique et actualisation en temps réel.
+
+Les évolutions possibles concernent principalement l’exploitation : améliorer les notifications destinées à l’administration, renforcer les contrôles automatisés, suivre la qualité de la position GPS et préparer un déploiement sécurisé. La cartographie dépend également de services accessibles par Internet; leur disponibilité et leurs limites doivent être prises en compte lors d’une utilisation réelle.
+
+\end{document}

@@ -1,27 +1,30 @@
 :root {
-  --bg-canvas: #f6f7f9;
-  --bg-surface: #ffffff;
-  --bg-muted: #f1f3f5;
-  --border-subtle: #e2e5ea;
-  --border-input: #cbd2d9;
+  --bg-canvas: #f3f4f2;
+  --bg-surface: #fbfbf9;
+  --bg-muted: #eaedeb;
+  --border-subtle: #d7ddda;
+  --border-input: #9aa8ae;
 
-  --text-primary: #111827;
-  --text-secondary: #4b5563;
-  --text-muted: #6b7280;
+  --text-primary: #26343b;
+  --text-secondary: #56666f;
+  --text-muted: #66757c;
 
-  --accent: #1e293b;
-  --accent-hover: #0f172a;
+  --accent: #526e7d;
+  --accent-hover: #435d6b;
+  --accent-on: #ffffff;
 
-  --danger-bg: #fef2f2;
-  --danger-border: #fecaca;
-  --danger-text: #b91c1c;
+  --danger-bg: #f8ece8;
+  --danger-border: #e8c7bd;
+  --danger-text: #8c4136;
 
-  --success-bg: #f0fdf4;
-  --success-border: #bbf7d0;
-  --success-text: #15803d;
+  --success-bg: #e8eef2;
+  --success-border: #c4d2da;
+  --success-text: #3c5b6a;
+  --warning-bg: #f5efdf;
+  --warning-border: #e1d0a4;
+  --warning-text: #765b25;
 
-  font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI',
-    Roboto, sans-serif;
+  font-family: 'Atkinson Hyperlegible', sans-serif;
   color: var(--text-primary);
   background-color: var(--bg-canvas);
   line-height: 1.5;
@@ -41,6 +44,16 @@ body {
 .mono {
   font-family: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
   font-size: 0.85em;
+}
+
+h1,
+h2,
+h3,
+button,
+input,
+select,
+textarea {
+  font-family: inherit;
 }
 
 /* Auth Screen */
@@ -156,7 +169,7 @@ body {
 
 .nav-link.active {
   background-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-on);
 }
 
 .sidebar-footer {
@@ -321,7 +334,7 @@ input:focus,
 select:focus {
   outline: none;
   border-color: var(--accent);
-  box-shadow: 0 0 0 2px rgba(30, 41, 59, 0.12);
+  box-shadow: 0 0 0 3px rgb(82 110 125 / 16%);
 }
 
 .input-inline {
@@ -367,7 +380,7 @@ button {
   border: none;
   border-radius: 6px;
   background-color: var(--accent);
-  color: #ffffff;
+  color: var(--accent-on);
   font-size: 0.875rem;
   font-weight: 500;
   cursor: pointer;
@@ -492,7 +505,7 @@ th {
   text-transform: uppercase;
   letter-spacing: 0.03em;
   color: var(--text-muted);
-  background-color: #fafbfc;
+  background-color: var(--bg-muted);
 }
 
 tbody tr:last-child td {
@@ -519,7 +532,7 @@ tbody tr:last-child td {
   justify-content: space-between;
   padding: 0.85rem 1.25rem;
   border-top: 1px solid var(--border-subtle);
-  background-color: #fafbfc;
+  background-color: var(--bg-muted);
 }
 
 .pagination-info {
@@ -625,7 +638,7 @@ tbody tr:last-child td {
   padding: 0.75rem;
   border: 1px solid var(--border-subtle);
   border-radius: 8px;
-  background-color: #fafbfc;
+  background-color: var(--bg-surface);
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
@@ -646,7 +659,7 @@ tbody tr:last-child td {
 .panel-toolbar {
   padding: 0.85rem 1.25rem;
   border-bottom: 1px solid var(--border-subtle);
-  background-color: #fafbfc;
+  background-color: var(--bg-muted);
 }
 
 .sub-text {
@@ -664,7 +677,7 @@ tbody tr:last-child td {
   padding: 2rem 1.25rem;
   border: 1px dashed var(--border-input);
   border-radius: 8px;
-  background-color: #fafbfc;
+  background-color: var(--bg-muted);
   text-align: center;
   display: flex;
   flex-direction: column;
@@ -718,7 +731,7 @@ tbody tr:last-child td {
   }
 
   .panel {
-    border: 1px solid #d1d5db;
+    border: 1px solid var(--border-input);
     break-inside: avoid;
   }
 }
@@ -906,7 +919,13 @@ tbody tr:last-child td {
 
 .status-delivered { background: var(--success-bg); border-color: var(--success-border); color: var(--success-text); }
 .status-failed { background: var(--danger-bg); border-color: var(--danger-border); color: var(--danger-text); }
-.status-in_transit, .status-picked_up, .status-assigned { background: #eff6ff; border-color: #bfdbfe; color: #1d4ed8; }
+.status-in-transit,
+.status-picked-up,
+.status-assigned {
+  background: var(--warning-bg);
+  border-color: var(--warning-border);
+  color: var(--warning-text);
+}
 
 .courier-history {
   display: flex;
@@ -966,10 +985,10 @@ tbody tr:last-child td {
 .courier-live-marker__halo {
   position: absolute;
   inset: 0;
-  border: 2px solid rgba(255, 255, 255, 0.95);
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  background: rgba(14, 116, 225, 0.24);
-  box-shadow: 0 1px 8px rgba(15, 23, 42, 0.45);
+  background: rgb(82 110 125 / 18%);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 20%);
 }
 
 .courier-live-marker__arrow {
@@ -978,10 +997,10 @@ tbody tr:last-child td {
   width: 24px;
   height: 24px;
   place-items: center;
-  border: 2px solid #fff;
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  background: #075dcc;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-on);
   font-size: 14px;
   line-height: 1;
   transform-origin: center;
@@ -993,19 +1012,19 @@ tbody tr:last-child td {
   top: 0.75rem;
   left: 0.75rem;
   padding: 0.55rem 0.85rem;
-  border: 1px solid #cbd5e1;
+  border: 1px solid var(--border-input);
   border-radius: 7px;
-  background: #fff;
-  color: #0f172a;
+  background: var(--bg-surface);
+  color: var(--text-primary);
   font: inherit;
   font-size: 0.85rem;
   font-weight: 700;
-  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.2);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 20%);
   cursor: pointer;
 }
 
 .courier-recenter:disabled {
-  color: #64748b;
+  color: var(--text-muted);
   cursor: not-allowed;
   opacity: 0.9;
 }
@@ -1015,8 +1034,8 @@ tbody tr:last-child td {
   margin: 0 0 0.75rem;
   padding: 0.75rem 0.9rem;
   border-radius: 8px;
-  background: var(--bg-surface, #fff);
-  box-shadow: 0 1px 5px rgba(15, 23, 42, 0.12);
+  background: var(--bg-surface);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 8%);
 }
 
 .courier-route-turn {
@@ -1027,7 +1046,7 @@ tbody tr:last-child td {
 
 .courier-route-arrived {
   font-weight: 700;
-  color: #166534;
+  color: var(--success-text);
 }
 
 .courier-route-stops {
@@ -1055,7 +1074,7 @@ tbody tr:last-child td {
   margin: 0;
   padding: 0.35rem 0.65rem;
   border-radius: 6px;
-  background: #fff;
+  background: var(--bg-surface);
   color: var(--text-primary);
   font-size: 0.82rem;
   box-shadow: 0 1px 4px rgba(15, 23, 42, 0.16);
@@ -1074,10 +1093,10 @@ tbody tr:last-child td {
 .courier-route-error {
   margin: 0.5rem 0 0.75rem;
   padding: 0.65rem 0.8rem;
-  border: 1px solid #fecaca;
+  border: 1px solid var(--danger-border);
   border-radius: 7px;
-  background: #fef2f2;
-  color: #991b1b;
+  background: var(--danger-bg);
+  color: var(--danger-text);
   font-size: 0.84rem;
 }
 
@@ -1108,7 +1127,7 @@ tbody tr:last-child td {
   align-items: center;
   justify-content: center;
   padding: 1rem;
-  background: rgba(15, 23, 42, 0.45);
+  background: rgb(38 52 59 / 45%);
 }
 
 .modal-card {
@@ -1304,6 +1323,259 @@ tbody tr:last-child td {
   }
 }
 
+/* Courier portal styling */
+body:has(.courier-shell) {
+  background: var(--bg-canvas);
+}
+
+.courier-shell {
+  --courier-surface: var(--bg-surface);
+  --courier-muted: var(--bg-muted);
+  --courier-border: var(--border-subtle);
+  --courier-text: var(--text-primary);
+  --courier-secondary: var(--text-secondary);
+  --courier-accent: var(--accent);
+  --courier-success-bg: var(--success-bg);
+  --courier-success-border: var(--success-border);
+  --courier-success-text: var(--success-text);
+  --courier-warning-bg: var(--warning-bg);
+  --courier-warning-border: var(--warning-border);
+  --courier-warning-text: var(--warning-text);
+  --courier-danger-bg: var(--danger-bg);
+  --courier-danger-border: var(--danger-border);
+  --courier-danger-text: var(--danger-text);
+
+  width: min(100%, 1180px);
+  max-width: 1180px;
+  padding: clamp(1rem, 3vw, 2rem);
+  color: var(--courier-text);
+  font-family: "Atkinson Hyperlegible", sans-serif;
+}
+
+.courier-shell :is(button, input, select, textarea) {
+  font-family: inherit;
+}
+
+.courier-header {
+  padding: 0 0 1.25rem;
+  border-bottom: 1px solid var(--courier-border);
+}
+
+.courier-header h1,
+.courier-shell h2,
+.courier-shell h3 {
+  color: var(--courier-text);
+  font-family: "Atkinson Hyperlegible", sans-serif;
+}
+
+.courier-header h1 {
+  margin-top: 0.2rem;
+  font-size: clamp(1.65rem, 3vw, 2rem);
+  letter-spacing: -0.025em;
+}
+
+.courier-shell .brand-name {
+  color: var(--courier-secondary);
+  letter-spacing: 0.08em;
+}
+
+.courier-user div span,
+.courier-shell .page-subtitle,
+.courier-shell .courier-route-note {
+  color: var(--courier-secondary);
+}
+
+.courier-user div strong {
+  font-size: 0.95rem;
+}
+
+.courier-section {
+  padding: clamp(1rem, 2.4vw, 1.5rem);
+  margin-bottom: 1rem;
+  border-color: var(--courier-border);
+  border-radius: 10px;
+  background: var(--courier-surface);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 4%);
+}
+
+.courier-section-header {
+  gap: 0.75rem;
+  margin-bottom: 1rem;
+}
+
+.courier-section h2 {
+  font-size: 1.15rem;
+  letter-spacing: -0.01em;
+}
+
+.courier-run-info {
+  padding: 0.9rem 1rem;
+  border: 1px solid var(--courier-border);
+  border-radius: 8px;
+  background: var(--courier-muted);
+}
+
+.courier-run-summary {
+  color: var(--courier-secondary);
+}
+
+.courier-shell .btn-primary {
+  background: var(--courier-accent);
+  border-color: var(--courier-accent);
+}
+
+.courier-shell .btn-primary:hover:not(:disabled) {
+  background: var(--accent-hover);
+  border-color: var(--accent-hover);
+}
+
+.courier-shell .btn-outline {
+  border-color: var(--border-input);
+  background: var(--courier-surface);
+}
+
+.courier-shell .btn-outline:hover:not(:disabled) {
+  background: var(--courier-muted);
+}
+
+.courier-shell .status-delivered {
+  background: var(--courier-success-bg);
+  border-color: var(--courier-success-border);
+  color: var(--courier-success-text);
+}
+
+.courier-shell .status-failed,
+.courier-shell .btn-danger-outline {
+  background: var(--courier-danger-bg);
+  border-color: var(--courier-danger-border);
+  color: var(--courier-danger-text);
+}
+
+.courier-shell :is(.status-in-transit, .status-picked-up, .status-assigned) {
+  background: var(--courier-warning-bg);
+  border-color: var(--courier-warning-border);
+  color: var(--courier-warning-text);
+}
+
+.courier-shell .alert-error {
+  background: var(--courier-danger-bg);
+  border-color: var(--courier-danger-border);
+  color: var(--courier-danger-text);
+}
+
+.courier-shell .alert-success,
+.courier-shell .courier-route-arrived {
+  background: var(--courier-success-bg);
+  border-color: var(--courier-success-border);
+  color: var(--courier-success-text);
+}
+
+.courier-shell .table-wrap {
+  border: 1px solid var(--courier-border);
+}
+
+.courier-shell table {
+  background: var(--courier-surface);
+}
+
+.courier-shell th {
+  color: var(--courier-secondary);
+  background: var(--courier-muted);
+}
+
+.courier-shell td {
+  color: var(--courier-text);
+}
+
+.courier-live-marker__halo {
+  border-color: var(--bg-surface);
+  background: rgb(82 110 125 / 18%);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 20%);
+}
+
+.courier-live-marker__arrow {
+  border-color: var(--bg-surface);
+  background: var(--accent);
+  color: var(--accent-on);
+}
+
+.courier-shell tbody tr:hover {
+  background: var(--bg-muted);
+}
+
+.courier-package-card {
+  border-color: var(--courier-border);
+  border-radius: 8px;
+  background: var(--courier-surface);
+}
+
+.courier-package-card h3 {
+  font-size: 1.1rem;
+}
+
+.courier-package-card p,
+.courier-package-meta {
+  color: var(--courier-secondary);
+}
+
+.courier-route-map {
+  border-color: var(--courier-border);
+  border-radius: 9px;
+}
+
+.courier-route-guidance,
+.courier-route-arrived {
+  border: 1px solid var(--courier-border);
+  background: var(--courier-surface);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 8%);
+}
+
+.courier-route-summary {
+  color: var(--courier-secondary);
+}
+
+.courier-recenter {
+  border-color: var(--courier-border);
+  background: var(--courier-surface);
+  color: var(--courier-text);
+}
+
+.courier-shell .empty-state-card {
+  border-color: var(--courier-border);
+  background: var(--courier-muted);
+  color: var(--courier-secondary);
+}
+
+.courier-shell .pagination-bar {
+  border-color: var(--courier-border);
+  background: var(--courier-muted);
+}
+
+.courier-shell .modal-card {
+  border: 1px solid var(--courier-border);
+  box-shadow: 0 12px 36px rgb(38 52 59 / 16%);
+}
+
+@media (max-width: 640px) {
+  .courier-shell {
+    padding: 1rem;
+  }
+
+  .courier-user {
+    width: 100%;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .courier-user div {
+    align-items: flex-start;
+  }
+
+  .courier-route-map {
+    height: 360px;
+  }
+}
+
 .tracking-status-group {
   display: flex;
   flex-direction: column;
@@ -1332,8 +1604,8 @@ tbody tr:last-child td {
 .tracking-step.reached span {
   border-color: var(--accent);
   background: var(--accent);
-  color: #ffffff;
-  box-shadow: 0 0 0 4px rgba(30, 41, 59, 0.08);
+  color: var(--accent-on);
+  box-shadow: 0 0 0 4px rgb(82 110 125 / 12%);
 }
 
 .tracking-step.current {
@@ -1405,10 +1677,10 @@ tbody tr:last-child td {
 .tracking-courier-marker__halo {
   position: absolute;
   inset: 0;
-  border: 2px solid #fff;
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  background: rgba(14, 116, 225, 0.24);
-  box-shadow: 0 1px 8px rgba(15, 23, 42, 0.45);
+  background: rgb(82 110 125 / 18%);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 20%);
 }
 
 .tracking-courier-marker__arrow {
@@ -1417,10 +1689,10 @@ tbody tr:last-child td {
   width: 24px;
   height: 24px;
   place-items: center;
-  border: 2px solid #fff;
+  border: 2px solid var(--bg-surface);
   border-radius: 50%;
-  background: #075dcc;
-  color: #fff;
+  background: var(--accent);
+  color: var(--accent-on);
   font-size: 14px;
 }
 
@@ -1429,10 +1701,10 @@ tbody tr:last-child td {
   width: 28px;
   height: 28px;
   place-items: center;
-  border: 3px solid #fff;
+  border: 3px solid var(--bg-surface);
   border-radius: 50% 50% 50% 0;
-  background: #b42318;
-  box-shadow: 0 1px 8px rgba(15, 23, 42, 0.45);
+  background: var(--danger-text);
+  box-shadow: 0 2px 8px rgb(38 52 59 / 20%);
   transform: rotate(-45deg);
 }
 
@@ -1440,7 +1712,7 @@ tbody tr:last-child td {
   width: 8px;
   height: 8px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--bg-surface);
 }
 
 .tracking-map-status,

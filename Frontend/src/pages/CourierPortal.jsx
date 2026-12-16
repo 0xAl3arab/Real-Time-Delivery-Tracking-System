@@ -525,7 +525,7 @@ export default function CourierPortal() {
             <div className="courier-section-header">
               <div>
                 <h2>Delivery History ({history.length})</h2>
-                <p className="page-subtitle">Each attempt is linked to the run it was made in.</p>
+                <p className="page-subtitle">Older attempts may predate delivery runs.</p>
               </div>
             </div>
             {history.length === 0 ? (
@@ -543,7 +543,13 @@ export default function CourierPortal() {
                           <td>{new Date(attempt.attemptedAt).toLocaleString()}</td>
                           <td className="mono">{attempt.trackingNumber}</td>
                           <td>{attempt.customerName} · {attempt.city}</td>
-                          <td>{attempt.runId ? `Run #${attempt.runId}` : 'Run unavailable'}</td>
+                          <td>
+                            {attempt.runId
+                              ? `Run #${attempt.runId}`
+                              : attempt.beforeRunTracking
+                                ? 'Before run tracking'
+                                : 'Run not linked'}
+                          </td>
                           <td><span className={`status-badge ${STATUS_BADGES[attempt.result] || ''}`}>{attempt.result}</span></td>
                           <td>{attempt.failureReason || '—'}</td>
                         </tr>
